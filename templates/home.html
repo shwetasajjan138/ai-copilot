@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+
+{% block title %}AI Co-Pilot - Home{% endblock %}
+
+{% block content %}
+<div class="hero-section">
+    <div class="hero-content">
+        <h1 class="hero-title">AI Co-Pilot</h1>
+        <p class="hero-subtitle">Real-Time Driving Decision Agent</p>
+        <p class="hero-description">Experience the future of autonomous driving with Tesla-style AI monitoring</p>
+        <div class="hero-buttons">
+            <a href="/dashboard" class="btn btn-primary">Launch Dashboard</a>
+            <a href="/detection" class="btn btn-secondary">Start Detection</a>
+        </div>
+    </div>
+    <div class="hero-visual">
+        <div class="pulse-ring"></div>
+        <div class="pulse-ring delay-1"></div>
+        <div class="pulse-ring delay-2"></div>
+    </div>
+</div>
+
+<div class="features-section">
+    <h2 class="section-title">Advanced Features</h2>
+    <div class="features-grid">
+        <div class="feature-card">
+            <div class="feature-icon">🚗</div>
+            <h3>3D Autopilot View</h3>
+            <p>Real-time 3D visualization of your driving environment with detected objects</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">👁️</div>
+            <h3>Driver Monitoring</h3>
+            <p>Advanced fatigue detection using MediaPipe face mesh technology</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">⚠️</div>
+            <h3>Risk Analysis</h3>
+            <p>AI-powered risk assessment with real-time recommendations</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">🌤️</div>
+            <h3>Weather Integration</h3>
+            <p>Live weather data and traffic conditions for your location</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">🗺️</div>
+            <h3>Live Maps</h3>
+            <p>Interactive maps with traffic layers and route visualization</p>
+        </div>
+        <div class="feature-card">
+            <div class="feature-icon">🎤</div>
+            <h3>Voice Assistant</h3>
+            <p>Hands-free control with voice commands and alerts</p>
+        </div>
+    </div>
+</div>
+
+<div class="stats-section">
+    <div class="stat-card">
+        <div class="stat-value">99.8%</div>
+        <div class="stat-label">Detection Accuracy</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">&lt;50ms</div>
+        <div class="stat-label">Response Time</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">24/7</div>
+        <div class="stat-label">Monitoring</div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,15 @@
+# Logo Placeholder
+# 
+# To use a custom logo:
+# 1. Replace this file with your actual logo.png image
+# 2. Recommended size: 200x200 pixels or similar
+# 3. Supported formats: PNG, JPG, JPEG
+#
+# For now, the app will use a text-based logo if this file is not a valid image.
+# 
+# You can create a logo using:
+# - Canva (https://www.canva.com)
+# - Adobe Express (https://www.adobe.com/express)
+# - Or any image editor
+#
+# Logo should represent: AI, Car, Technology, Safety

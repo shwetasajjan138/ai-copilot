@@ -1,0 +1,297 @@
+{% extends "base.html" %}
+
+{% block title %}Autopilot Dashboard{% endblock %}
+
+{% block content %}
+<div class="dashboard-container">
+    <div class="dashboard-header">
+        <h1>Autopilot Dashboard</h1>
+        <div class="district-selector">
+            <label for="districtSelect">Select Karnataka District:</label>
+            <select id="districtSelect" onchange="changeDistrict()">
+                <option value="">Loading...</option>
+            </select>
+        </div>
+    </div>
+
+    <div class="dashboard-grid">
+        <!-- 3D Visualization Panel -->
+        <div class="autopilot-panel glass-card">
+            <div id="autopilotCanvas"></div>
+            <div class="autopilot-overlay">
+                <div class="speed-display">
+                    <div class="speed-value" id="speedDisplay">0</div>
+                    <div class="speed-unit">km/h</div>
+                </div>
+                <div class="mode-display" id="modeDisplay">Normal Mode</div>
+            </div>
+        </div>
+
+        <!-- Metrics Panel -->
+        <div class="metrics-panel">
+            <div class="metric-card glass-card" id="speedCard">
+                <div class="metric-icon">🚗</div>
+                <div class="metric-info">
+                    <div class="metric-label">Speed</div>
+                    <div class="metric-value" id="speed">0 km/h</div>
+                </div>
+            </div>
+
+            <div class="metric-card glass-card" id="weatherCard">
+                <div class="metric-icon">🌤️</div>
+                <div class="metric-info">
+                    <div class="metric-label">Weather</div>
+                    <div class="metric-value" id="weather">Clear</div>
+                </div>
+            </div>
+
+            <div class="metric-card glass-card" id="tempCard">
+                <div class="metric-icon">🌡️</div>
+                <div class="metric-info">
+                    <div class="metric-label">Temperature</div>
+                    <div class="metric-value" id="temperature">25°C</div>
+                </div>
+            </div>
+
+            <div class="metric-card glass-card" id="humidityCard">
+                <div class="metric-icon">💧</div>
+                <div class="metric-info">
+                    <div class="metric-label">Humidity</div>
+                    <div class="metric-value" id="humidity">0%</div>
+                </div>
+            </div>
+
+            <div class="metric-card glass-card" id="windCard">
+                <div class="metric-icon">💨</div>
+                <div class="metric-info">
+                    <div class="metric-label">Wind Speed</div>
+                    <div class="metric-value" id="windSpeed">0 m/s</div>
+                </div>
+            </div>
+
+            <div class="metric-card glass-card" id="trafficCard">
+                <div class="metric-icon">🚦</div>
+                <div class="metric-info">
+                    <div class="metric-label">Traffic</div>
+                    <div class="metric-value" id="traffic">Low</div>
+                </div>
+            </div>
+
+            <div class="metric-card glass-card" id="alertnessCard">
+                <div class="metric-icon">👁️</div>
+                <div class="metric-info">
+                    <div class="metric-label">Alertness</div>
+                    <div class="metric-value" id="alertness">100%</div>
+                </div>
+            </div>
+
+            <div class="metric-card glass-card risk-card" id="riskCard">
+                <div class="metric-icon">⚠️</div>
+                <div class="metric-info">
+                    <div class="metric-label">Risk Score</div>
+                    <div class="metric-value" id="riskScore">0</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Alerts Panel -->
+    <div class="alerts-panel glass-card">
+        <h3>AI Alerts</h3>
+        <div id="aiAlerts" class="ai-alerts-container"></div>
+    </div>
+
+    <!-- Map Panel -->
+    <div class="map-panel glass-card">
+        <h3>Live Location & Traffic</h3>
+        <div id="map" style="height: 300px;"></div>
+        <div class="map-info">
+            <div class="info-item">
+                <span class="info-label">Location:</span>
+                <span id="locationName">Hubballi, Karnataka</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">Traffic Level:</span>
+                <span id="trafficLevel" class="traffic-indicator">Medium</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">Weather:</span>
+                <span id="weatherDesc">Clear sky</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Voice Assistant -->
+    <div class="voice-assistant">
+        <button class="voice-btn" onclick="toggleVoiceAssistant()">
+            <span class="voice-icon">🎤</span>
+        </button>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/autopilot.js') }}"></script>
+<script>
+let map;
+let currentDistrict = 'Hubballi';
+
+// Load districts on page load
+function loadDistricts() {
+    fetch('/api/districts')
+        .then(res => res.json())
+        .then(data => {
+            const select = document.getElementById('districtSelect');
+            select.innerHTML = '';
+            data.districts.forEach(district => {
+                const option = document.createElement('option');
+                option.value = district;
+                option.textContent = district;
+                if (district === 'Hubballi') {
+                    option.selected = true;
+                }
+                select.appendChild(option);
+            });
+        })
+        .catch(err => console.error('Error loading districts:', err));
+}
+
+function initMap(lat, lon) {
+    if (map) {
+        map.remove();
+    }
+    map = L.map('map').setView([lat, lon], 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© OpenStreetMap'
+    }).addTo(map);
+    L.marker([lat, lon]).addTo(map)
+        .bindPopup(`<b>${currentDistrict}</b><br>Karnataka`)
+        .openPopup();
+}
+
+function changeDistrict() {
+    currentDistrict = document.getElementById('districtSelect').value;
+    updateDashboard();
+}
+
+function updateDashboard() {
+    fetch(`/api/data?district=${currentDistrict}`)
+        .then(res => res.json())
+        .then(data => {
+            // Update metrics
+            document.getElementById('speed').textContent = data.driving.speed + ' km/h';
+            document.getElementById('speedDisplay').textContent = Math.round(data.driving.speed);
+            document.getElementById('weather').textContent = data.driving.weather;
+            document.getElementById('temperature').textContent = data.driving.temperature + '°C';
+            document.getElementById('humidity').textContent = data.driving.humidity + '%';
+            document.getElementById('windSpeed').textContent = data.driving.wind_speed + ' m/s';
+            document.getElementById('traffic').textContent = data.driving.traffic_level;
+            document.getElementById('alertness').textContent = data.driver.alertness + '%';
+            document.getElementById('riskScore').textContent = data.risk.score;
+            document.getElementById('modeDisplay').textContent = data.suggested_mode;
+            document.getElementById('locationName').textContent = data.driving.location;
+            document.getElementById('trafficLevel').textContent = data.driving.traffic_level;
+            document.getElementById('weatherDesc').textContent = data.driving.weather_description;
+
+            // Update traffic color indicator
+            const trafficLevelEl = document.getElementById('trafficLevel');
+            trafficLevelEl.className = 'traffic-indicator traffic-' + data.driving.traffic_color;
+
+            // Update traffic card color
+            const trafficCard = document.getElementById('trafficCard');
+            if (data.driving.traffic_color === 'red') {
+                trafficCard.style.borderColor = '#EF4444';
+            } else if (data.driving.traffic_color === 'yellow') {
+                trafficCard.style.borderColor = '#F59E0B';
+            } else {
+                trafficCard.style.borderColor = '#10B981';
+            }
+
+            // Update risk card color
+            const riskCard = document.getElementById('riskCard');
+            if (data.risk.level === 2) {
+                riskCard.style.borderColor = '#EF4444';
+            } else if (data.risk.level === 1) {
+                riskCard.style.borderColor = '#F59E0B';
+            } else {
+                riskCard.style.borderColor = '#10B981';
+            }
+
+            // Update alerts
+            updateAIAlerts(data);
+
+            // Update map
+            const [lat, lon] = data.driving.coordinates;
+            initMap(lat, lon);
+
+            // Update 3D scene
+            updateAutopilotScene(data);
+        })
+        .catch(err => console.error('Error updating dashboard:', err));
+}
+
+function updateAIAlerts(data) {
+    const alertsContainer = document.getElementById('aiAlerts');
+    alertsContainer.innerHTML = '';
+
+    if (data.driver.fatigue_detected) {
+        addAIAlert('Driver Drowsy', 'Please pull over and rest', 'danger');
+    }
+    if (data.risk.level === 2) {
+        addAIAlert('High Risk Detected', data.risk.factors.join(', '), 'danger');
+    }
+    if (data.driver.eyes_closed) {
+        addAIAlert('Eyes Closed', 'Keep your eyes on the road', 'warning');
+    }
+
+    data.recommendations.forEach(rec => {
+        const type = rec.includes('⚠️') ? 'danger' : rec.includes('⚡') ? 'warning' : 'info';
+        addAIAlert('Recommendation', rec, type);
+    });
+}
+
+function addAIAlert(title, message, type) {
+    const alertsContainer = document.getElementById('aiAlerts');
+    const alert = document.createElement('div');
+    alert.className = `ai-alert ai-alert-${type}`;
+    alert.innerHTML = `
+        <div class="ai-alert-title">${title}</div>
+        <div class="ai-alert-message">${message}</div>
+    `;
+    alertsContainer.appendChild(alert);
+}
+
+function toggleVoiceAssistant() {
+    if ('webkitSpeechRecognition' in window) {
+        const recognition = new webkitSpeechRecognition();
+        recognition.lang = 'en-US';
+        recognition.onresult = (event) => {
+            const command = event.results[0][0].transcript.toLowerCase();
+            handleVoiceCommand(command);
+        };
+        recognition.start();
+    } else {
+        alert('Voice recognition not supported');
+    }
+}
+
+function handleVoiceCommand(command) {
+    if (command.includes('start monitoring')) {
+        speak('Monitoring started. Drive safely.');
+    } else if (command.includes('status')) {
+        speak('All systems operational.');
+    }
+}
+
+function speak(text) {
+    const utterance = new SpeechSynthesisUtterance(text);
+    speechSynthesis.speak(utterance);
+}
+
+// Initialize
+loadDistricts();
+initMap(15.3647, 75.1240);
+updateDashboard();
+setInterval(updateDashboard, 2000);
+</script>
+{% endblock %}

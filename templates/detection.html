@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+
+{% block title %}Driver Detection{% endblock %}
+
+{% block content %}
+<div class="detection-container">
+    <h1 class="page-title">Driver Monitoring System</h1>
+    
+    <div class="detection-grid">
+        <div class="video-panel glass-card">
+            <h2>Live Camera Feed</h2>
+            <div class="video-container">
+                <img id="videoFeed" src="{{ url_for('video_feed') }}" alt="Camera Feed">
+            </div>
+            <div class="video-controls">
+                <button class="btn btn-primary" onclick="toggleMonitoring()">
+                    <span id="monitorBtn">Start Monitoring</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="status-panel">
+            <div class="glass-card status-card">
+                <h3>Driver Status</h3>
+                <div class="status-indicator" id="driverStatus">
+                    <div class="status-dot status-safe"></div>
+                    <span>Alert</span>
+                </div>
+                <div class="status-metrics">
+                    <div class="metric">
+                        <span class="metric-label">Alertness</span>
+                        <span class="metric-value" id="alertness">100%</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Eye Status</span>
+                        <span class="metric-value" id="eyeStatus">Open</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Fatigue Level</span>
+                        <span class="metric-value" id="fatigueLevel">None</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="glass-card alerts-card">
+                <h3>Active Alerts</h3>
+                <div id="alertsList" class="alerts-list">
+                    <div class="alert-item alert-info">
+                        <span class="alert-icon">ℹ️</span>
+                        <span>System ready</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="glass-card recommendations-card">
+                <h3>Recommendations</h3>
+                <div id="recommendationsList" class="recommendations-list">
+                    <p class="text-muted">Start monitoring to receive recommendations</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let monitoringActive = false;
+
+function toggleMonitoring() {
+    monitoringActive = !monitoringActive;
+    const btn = document.getElementById('monitorBtn');
+    btn.textContent = monitoringActive ? 'Stop Monitoring' : 'Start Monitoring';
+    
+    if (monitoringActive) {
+        startDataPolling();
+    }
+}
+
+function startDataPolling() {
+    if (!monitoringActive) return;
+    
+    fetch('/api/data')
+        .then(res => res.json())
+        .then(data => {
+            updateDriverStatus(data.driver);
+            updateAlerts(data.driver, data.risk);
+            updateRecommendations(data.recommendations);
+            
+            setTimeout(startDataPolling, 1000);
+        });
+}
+
+function updateDriverStatus(driver) {
+    document.getElementById('alertness').textContent = driver.alertness + '%';
+    document.getElementById('eyeStatus').textContent = driver.eyes_closed ? 'Closed' : 'Open';
+    document.getElementById('fatigueLevel').textContent = driver.fatigue_detected ? 'High' : 'None';
+    
+    const statusDiv = document.getElementById('driverStatus');
+    const dot = statusDiv.querySelector('.status-dot');
+    
+    if (driver.fatigue_detected) {
+        dot.className = 'status-dot status-danger';
+        statusDiv.querySelector('span').textContent = 'Drowsy';
+    } else if (driver.alertness < 70) {
+        dot.className = 'status-dot status-warning';
+        statusDiv.querySelector('span').textContent = 'Tired';
+    } else {
+        dot.className = 'status-dot status-safe';
+        statusDiv.querySelector('span').textContent = 'Alert';
+    }
+}
+
+function updateAlerts(driver, risk) {
+    const alertsList = document.getElementById('alertsList');
+    alertsList.innerHTML = '';
+    
+    if (driver.fatigue_detected) {
+        addAlert('⚠️', 'Driver fatigue detected!', 'alert-danger');
+    }
+    if (driver.eyes_closed) {
+        addAlert('👁️', 'Eyes closed detected', 'alert-warning');
+    }
+    if (risk.level === 2) {
+        addAlert('🚨', 'High risk situation', 'alert-danger');
+    }
+    
+    if (alertsList.children.length === 0) {
+        addAlert('✓', 'All systems normal', 'alert-success');
+    }
+}
+
+function addAlert(icon, text, className) {
+    const alertsList = document.getElementById('alertsList');
+    const alert = document.createElement('div');
+    alert.className = `alert-item ${className}`;
+    alert.innerHTML = `<span class="alert-icon">${icon}</span><span>${text}</span>`;
+    alertsList.appendChild(alert);
+}
+
+function updateRecommendations(recommendations) {
+    const list = document.getElementById('recommendationsList');
+    list.innerHTML = recommendations.map(r => `<p>• ${r}</p>`).join('');
+}
+</script>
+{% endblock %}
