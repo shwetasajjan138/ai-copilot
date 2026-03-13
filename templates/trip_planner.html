@@ -1,0 +1,696 @@
+{% extends "base.html" %}
+
+{% block title %}Trip Planner - AI Co-Pilot{% endblock %}
+
+{% block content %}
+<div class="trip-planner-container">
+    <h1 class="page-title">🗺️ Trip Planner</h1>
+    
+    <!-- Mode Selection -->
+    <div class="mode-selector">
+        <button class="mode-btn active" data-mode="solo">👤 Solo</button>
+        <button class="mode-btn" data-mode="family">👨‍👩‍👧‍👦 Family</button>
+        <button class="mode-btn" data-mode="group">👥 Group</button>
+    </div>
+
+    <!-- Trip Form -->
+    <div class="trip-form glass-card">
+        <div class="form-row">
+            <div class="form-group">
+                <label>📍 From</label>
+                <input type="text" id="from" placeholder="Starting location" required>
+            </div>
+            <div class="form-group">
+                <label>🎯 To</label>
+                <input type="text" id="to" placeholder="Destination" required>
+            </div>
+        </div>
+
+        <div class="form-row">
+            <div class="form-group">
+                <label>📅 Date</label>
+                <input type="date" id="date" required>
+                <button class="suggest-btn" onclick="suggestDates()">🔮 Suggest Best Dates</button>
+            </div>
+            <div class="form-group">
+                <label>⏰ Time</label>
+                <input type="time" id="time" required>
+            </div>
+        </div>
+
+        <!-- Date Suggestions -->
+        <div id="date-suggestions" class="date-suggestions" style="display:none;">
+            <h3>📅 Suggested Travel Dates</h3>
+            <div id="suggestions-list"></div>
+        </div>
+
+        <!-- People Management -->
+        <div class="people-section glass-card">
+            <h3>👥 People</h3>
+            <div id="people-list"></div>
+            <button class="add-btn" onclick="addPerson()">+ Add Person</button>
+        </div>
+
+        <!-- Car Management -->
+        <div class="car-section glass-card">
+            <h3>🚗 Vehicles</h3>
+            <div id="car-list"></div>
+            <button class="add-btn" onclick="addCar()">+ Add Vehicle</button>
+        </div>
+
+        <button class="plan-btn" onclick="planTrip()">🚀 Plan Trip</button>
+    </div>
+
+    <!-- Trip Results -->
+    <div id="trip-results" class="trip-results" style="display:none;">
+        <div class="glass-card">
+            <h2>📊 Trip Summary</h2>
+            <div id="summary-content"></div>
+        </div>
+
+        <div class="glass-card">
+            <h2>🗺️ Route Details</h2>
+            <div id="route-map" style="height:400px;"></div>
+            <div id="route-details"></div>
+        </div>
+
+        <div class="glass-card">
+            <h2>💰 Cost Breakdown</h2>
+            <div id="cost-breakdown"></div>
+        </div>
+
+        <div class="glass-card">
+            <h2>⚠️ Safety Recommendations</h2>
+            <div id="safety-tips"></div>
+        </div>
+    </div>
+</div>
+
+<style>
+.trip-planner-container {
+    padding: 2rem;
+    max-width: 1400px;
+    margin: 0 auto;
+}
+
+.page-title {
+    text-align: center;
+    font-size: 2.5rem;
+    margin-bottom: 2rem;
+    background: linear-gradient(135deg, #4F46E5, #22D3EE);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+.mode-selector {
+    display: flex;
+    gap: 1rem;
+    justify-content: center;
+    margin-bottom: 2rem;
+}
+
+.mode-btn {
+    padding: 1rem 2rem;
+    font-size: 1.1rem;
+    border: 2px solid #4F46E5;
+    background: rgba(79, 70, 229, 0.1);
+    color: white;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: all 0.3s;
+}
+
+.mode-btn:hover {
+    background: rgba(79, 70, 229, 0.3);
+    transform: translateY(-2px);
+}
+
+.mode-btn.active {
+    background: #4F46E5;
+    box-shadow: 0 0 20px rgba(79, 70, 229, 0.5);
+}
+
+.trip-form {
+    padding: 2rem;
+    margin-bottom: 2rem;
+}
+
+.form-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    margin-bottom: 1rem;
+}
+
+.form-group {
+    display: flex;
+    flex-direction: column;
+}
+
+.form-group label {
+    margin-bottom: 0.5rem;
+    font-weight: 600;
+    color: #22D3EE;
+}
+
+.form-group input, .form-group select {
+    padding: 0.75rem;
+    border: 1px solid rgba(79, 70, 229, 0.3);
+    background: rgba(15, 23, 42, 0.5);
+    color: white;
+    border-radius: 8px;
+    font-size: 1rem;
+}
+
+.people-section, .car-section {
+    padding: 1.5rem;
+    margin: 1rem 0;
+}
+
+.people-section h3, .car-section h3 {
+    margin-bottom: 1rem;
+    color: #22D3EE;
+}
+
+.person-item, .car-item {
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr auto;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+    padding: 0.75rem;
+    background: rgba(79, 70, 229, 0.1);
+    border-radius: 8px;
+}
+
+.person-item input, .car-item input, .car-item select {
+    padding: 0.5rem;
+    border: 1px solid rgba(79, 70, 229, 0.3);
+    background: rgba(15, 23, 42, 0.5);
+    color: white;
+    border-radius: 6px;
+}
+
+.remove-btn {
+    padding: 0.5rem 1rem;
+    background: #EF4444;
+    color: white;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.add-btn {
+    padding: 0.75rem 1.5rem;
+    background: rgba(79, 70, 229, 0.3);
+    color: white;
+    border: 1px solid #4F46E5;
+    border-radius: 8px;
+    cursor: pointer;
+    margin-top: 0.5rem;
+}
+
+.add-btn:hover {
+    background: rgba(79, 70, 229, 0.5);
+}
+
+.suggest-btn {
+    margin-top: 0.5rem;
+    padding: 0.5rem 1rem;
+    background: rgba(34, 211, 238, 0.2);
+    color: #22D3EE;
+    border: 1px solid #22D3EE;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.9rem;
+    transition: all 0.3s;
+}
+
+.suggest-btn:hover {
+    background: rgba(34, 211, 238, 0.3);
+    transform: translateY(-1px);
+}
+
+.date-suggestions {
+    padding: 1.5rem;
+    margin: 1rem 0;
+    background: rgba(79, 70, 229, 0.05);
+    border: 1px solid rgba(79, 70, 229, 0.3);
+    border-radius: 12px;
+}
+
+.date-suggestions h3 {
+    margin-bottom: 1rem;
+    color: #22D3EE;
+}
+
+.suggestion-card {
+    padding: 1rem;
+    margin: 0.5rem 0;
+    background: rgba(79, 70, 229, 0.1);
+    border-radius: 8px;
+    border-left: 3px solid #4F46E5;
+    cursor: pointer;
+    transition: all 0.3s;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 1rem;
+    align-items: center;
+}
+
+.suggestion-card:hover {
+    background: rgba(79, 70, 229, 0.2);
+    transform: translateX(5px);
+}
+
+.suggestion-card.best {
+    border-left-color: #10B981;
+    background: rgba(16, 185, 129, 0.1);
+}
+
+.suggestion-card.best:hover {
+    background: rgba(16, 185, 129, 0.2);
+}
+
+.suggestion-date {
+    font-weight: 600;
+    font-size: 1.1rem;
+    color: #22D3EE;
+}
+
+.suggestion-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.suggestion-score {
+    font-size: 0.9rem;
+    color: #94A3B8;
+}
+
+.suggestion-factors {
+    font-size: 0.85rem;
+    color: #64748B;
+}
+
+.suggestion-badge {
+    padding: 0.25rem 0.75rem;
+    border-radius: 12px;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.badge-best {
+    background: rgba(16, 185, 129, 0.2);
+    color: #10B981;
+}
+
+.badge-good {
+    background: rgba(34, 211, 238, 0.2);
+    color: #22D3EE;
+}
+
+.badge-ok {
+    background: rgba(245, 158, 11, 0.2);
+    color: #F59E0B;
+}
+
+.plan-btn {
+    width: 100%;
+    padding: 1.25rem;
+    font-size: 1.2rem;
+    font-weight: 600;
+    background: linear-gradient(135deg, #4F46E5, #22D3EE);
+    color: white;
+    border: none;
+    border-radius: 12px;
+    cursor: pointer;
+    margin-top: 1.5rem;
+    transition: transform 0.3s;
+}
+
+.plan-btn:hover {
+    transform: scale(1.02);
+}
+
+.trip-results {
+    display: grid;
+    gap: 1.5rem;
+}
+
+.trip-results .glass-card {
+    padding: 1.5rem;
+}
+
+.trip-results h2 {
+    margin-bottom: 1rem;
+    color: #22D3EE;
+}
+
+.summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1rem;
+}
+
+.summary-item {
+    padding: 1rem;
+    background: rgba(79, 70, 229, 0.1);
+    border-radius: 8px;
+    text-align: center;
+}
+
+.summary-item .label {
+    color: #94A3B8;
+    font-size: 0.9rem;
+}
+
+.summary-item .value {
+    font-size: 1.5rem;
+    font-weight: 600;
+    color: #22D3EE;
+    margin-top: 0.5rem;
+}
+
+.route-step {
+    padding: 1rem;
+    margin: 0.5rem 0;
+    background: rgba(79, 70, 229, 0.1);
+    border-left: 3px solid #4F46E5;
+    border-radius: 8px;
+}
+
+.cost-item {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.75rem;
+    margin: 0.5rem 0;
+    background: rgba(79, 70, 229, 0.1);
+    border-radius: 8px;
+}
+
+.safety-tip {
+    padding: 1rem;
+    margin: 0.5rem 0;
+    background: rgba(239, 68, 68, 0.1);
+    border-left: 3px solid #EF4444;
+    border-radius: 8px;
+}
+
+@media (max-width: 768px) {
+    .form-row {
+        grid-template-columns: 1fr;
+    }
+    
+    .person-item, .car-item {
+        grid-template-columns: 1fr;
+    }
+    
+    .mode-selector {
+        flex-direction: column;
+    }
+}
+</style>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+let currentMode = 'solo';
+let people = [];
+let cars = [];
+let map = null;
+
+// Mode switching
+document.querySelectorAll('.mode-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentMode = btn.dataset.mode;
+        updateFormForMode();
+    });
+});
+
+function updateFormForMode() {
+    people = [];
+    cars = [];
+    
+    if (currentMode === 'solo') {
+        people = [{name: 'You', age: 25, role: 'Driver'}];
+        cars = [{model: 'Personal Car', seats: 5, fuelType: 'Petrol'}];
+    } else if (currentMode === 'family') {
+        people = [{name: 'You', age: 35, role: 'Driver'}];
+        cars = [{model: 'Family Car', seats: 7, fuelType: 'Diesel'}];
+    } else {
+        people = [{name: 'Person 1', age: 30, role: 'Driver'}];
+        cars = [{model: 'Car 1', seats: 5, fuelType: 'Petrol'}];
+    }
+    
+    renderPeople();
+    renderCars();
+}
+
+function addPerson() {
+    people.push({name: '', age: '', role: 'Passenger'});
+    renderPeople();
+}
+
+function removePerson(index) {
+    people.splice(index, 1);
+    renderPeople();
+}
+
+function renderPeople() {
+    const list = document.getElementById('people-list');
+    list.innerHTML = people.map((p, i) => `
+        <div class="person-item">
+            <input type="text" placeholder="Name" value="${p.name}" onchange="people[${i}].name=this.value">
+            <input type="number" placeholder="Age" value="${p.age}" onchange="people[${i}].age=this.value">
+            <select onchange="people[${i}].role=this.value">
+                <option value="Driver" ${p.role==='Driver'?'selected':''}>Driver</option>
+                <option value="Passenger" ${p.role==='Passenger'?'selected':''}>Passenger</option>
+            </select>
+            <button class="remove-btn" onclick="removePerson(${i})">✕</button>
+        </div>
+    `).join('');
+}
+
+function addCar() {
+    cars.push({model: '', seats: 5, fuelType: 'Petrol'});
+    renderCars();
+}
+
+function removeCar(index) {
+    cars.splice(index, 1);
+    renderCars();
+}
+
+function renderCars() {
+    const list = document.getElementById('car-list');
+    list.innerHTML = cars.map((c, i) => `
+        <div class="car-item">
+            <input type="text" placeholder="Model" value="${c.model}" onchange="cars[${i}].model=this.value">
+            <input type="number" placeholder="Seats" value="${c.seats}" onchange="cars[${i}].seats=this.value">
+            <select onchange="cars[${i}].fuelType=this.value">
+                <option value="Petrol" ${c.fuelType==='Petrol'?'selected':''}>Petrol</option>
+                <option value="Diesel" ${c.fuelType==='Diesel'?'selected':''}>Diesel</option>
+                <option value="Electric" ${c.fuelType==='Electric'?'selected':''}>Electric</option>
+                <option value="Hybrid" ${c.fuelType==='Hybrid'?'selected':''}>Hybrid</option>
+            </select>
+            <button class="remove-btn" onclick="removeCar(${i})">✕</button>
+        </div>
+    `).join('');
+}
+
+async function suggestDates() {
+    const from = document.getElementById('from').value;
+    const to = document.getElementById('to').value;
+    const date = document.getElementById('date').value;
+    
+    if (!from || !to || !date) {
+        alert('Please fill From, To, and Date fields first');
+        return;
+    }
+    
+    try {
+        const response = await fetch('/api/suggest_dates', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                from, to, date,
+                mode: currentMode,
+                people: people.length
+            })
+        });
+        
+        const result = await response.json();
+        
+        if (result.error) {
+            alert('Error: ' + result.error);
+            return;
+        }
+        
+        displayDateSuggestions(result.suggestions);
+    } catch (error) {
+        console.error('Error:', error);
+        alert('Failed to get date suggestions');
+    }
+}
+
+function displayDateSuggestions(suggestions) {
+    const container = document.getElementById('date-suggestions');
+    const list = document.getElementById('suggestions-list');
+    
+    list.innerHTML = suggestions.map((s, i) => {
+        const badgeClass = s.score >= 90 ? 'badge-best' : s.score >= 75 ? 'badge-good' : 'badge-ok';
+        const cardClass = s.score >= 90 ? 'best' : '';
+        
+        return `
+            <div class="suggestion-card ${cardClass}" onclick="selectDate('${s.date}')">
+                <div class="suggestion-date">${s.dateFormatted}</div>
+                <div class="suggestion-info">
+                    <div class="suggestion-score">Score: ${s.score}/100</div>
+                    <div class="suggestion-factors">${s.factors.join(' • ')}</div>
+                </div>
+                <div class="suggestion-badge ${badgeClass}">${s.rating}</div>
+            </div>
+        `;
+    }).join('');
+    
+    container.style.display = 'block';
+    container.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+}
+
+function selectDate(dateStr) {
+    document.getElementById('date').value = dateStr;
+    document.getElementById('date-suggestions').style.display = 'none';
+    alert('Date selected: ' + dateStr);
+}
+
+async function planTrip() {
+    const from = document.getElementById('from').value;
+    const to = document.getElementById('to').value;
+    const date = document.getElementById('date').value;
+    const time = document.getElementById('time').value;
+    
+    if (!from || !to || !date || !time) {
+        alert('Please fill all required fields');
+        return;
+    }
+    
+    const tripData = {
+        mode: currentMode,
+        from, to, date, time,
+        people, cars
+    };
+    
+    console.log('Sending trip data:', tripData);
+    
+    try {
+        const response = await fetch('/api/plan_trip', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(tripData)
+        });
+        
+        console.log('Response status:', response.status);
+        const result = await response.json();
+        console.log('Response data:', result);
+        
+        if (result.error) {
+            alert('Error: ' + result.error);
+            return;
+        }
+        
+        displayResults(result);
+    } catch (error) {
+        console.error('Error:', error);
+        alert('Failed to plan trip: ' + error.message);
+    }
+}
+
+function displayResults(data) {
+    document.getElementById('trip-results').style.display = 'block';
+    
+    // Summary
+    document.getElementById('summary-content').innerHTML = `
+        <div class="summary-grid">
+            <div class="summary-item">
+                <div class="label">Distance</div>
+                <div class="value">${data.distance} km</div>
+            </div>
+            <div class="summary-item">
+                <div class="label">Duration</div>
+                <div class="value">${data.duration}</div>
+            </div>
+            <div class="summary-item">
+                <div class="label">People</div>
+                <div class="value">${data.totalPeople}</div>
+            </div>
+            <div class="summary-item">
+                <div class="label">Vehicles</div>
+                <div class="value">${data.totalCars}</div>
+            </div>
+        </div>
+    `;
+    
+    // Map
+    initMap(data.route);
+    
+    // Route details
+    document.getElementById('route-details').innerHTML = data.steps.map((step, i) => `
+        <div class="route-step">
+            <strong>Step ${i+1}:</strong> ${step}
+        </div>
+    `).join('');
+    
+    // Cost breakdown
+    document.getElementById('cost-breakdown').innerHTML = `
+        <div class="cost-item">
+            <span>Fuel Cost</span>
+            <span>₹${data.costs.fuel}</span>
+        </div>
+        <div class="cost-item">
+            <span>Toll Charges</span>
+            <span>₹${data.costs.toll}</span>
+        </div>
+        <div class="cost-item">
+            <span>Food & Breaks</span>
+            <span>₹${data.costs.food}</span>
+        </div>
+        <div class="cost-item" style="border-top:2px solid #4F46E5;font-weight:600;">
+            <span>Total Cost</span>
+            <span>₹${data.costs.total}</span>
+        </div>
+    `;
+    
+    // Safety tips
+    document.getElementById('safety-tips').innerHTML = data.safetyTips.map(tip => `
+        <div class="safety-tip">${tip}</div>
+    `).join('');
+    
+    document.getElementById('trip-results').scrollIntoView({behavior: 'smooth'});
+}
+
+function initMap(route) {
+    if (map) map.remove();
+    
+    map = L.map('route-map').setView([route.start.lat, route.start.lng], 10);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+    
+    L.marker([route.start.lat, route.start.lng]).addTo(map).bindPopup('Start');
+    L.marker([route.end.lat, route.end.lng]).addTo(map).bindPopup('End');
+    
+    L.polyline(route.path, {color: '#4F46E5', weight: 4}).addTo(map);
+}
+
+// Initialize
+updateFormForMode();
+
+// Set default date to today
+document.getElementById('date').valueAsDate = new Date();
+
+// Auto-hide suggestions when date is manually changed
+document.getElementById('date').addEventListener('change', () => {
+    document.getElementById('date-suggestions').style.display = 'none';
+});
+</script>
+{% endblock %}

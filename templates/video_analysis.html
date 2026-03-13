@@ -1,0 +1,794 @@
+{% extends "base.html" %}
+
+{% block title %}Video Analysis{% endblock %}
+
+{% block content %}
+<div class="video-analysis-container">
+    <div class="page-header">
+        <h1>🎥 Driving Video Analysis</h1>
+        <p class="subtitle">Upload a driving video to analyze speed, alertness, traffic, and risk factors</p>
+    </div>
+
+    <!-- Upload Section -->
+    <div class="upload-section glass-card" id="uploadSection">
+        <div class="upload-area" id="uploadArea">
+            <div class="upload-icon">📁</div>
+            <h3>Upload Driving Video</h3>
+            <p>Drag and drop your video here or click to browse</p>
+            <p class="file-types">Supported: MP4, AVI, MOV, MKV (Max 500MB)</p>
+            <input type="file" id="videoInput" accept=".mp4,.avi,.mov,.mkv" style="display: none;">
+            <button class="btn btn-primary" onclick="document.getElementById('videoInput').click()">
+                Choose Video
+            </button>
+        </div>
+        
+        <div class="upload-progress" id="uploadProgress" style="display: none;">
+            <div class="progress-bar">
+                <div class="progress-fill" id="progressFill"></div>
+            </div>
+            <p id="progressText">Uploading...</p>
+        </div>
+    </div>
+
+    <!-- Analysis Section -->
+    <div class="analysis-section" id="analysisSection" style="display: none;">
+        <div class="analysis-grid">
+            <!-- Video Player -->
+            <div class="video-panel glass-card">
+                <h3>📹 Video Playback</h3>
+                <div class="video-container">
+                    <img id="videoFrame" src="" alt="Video Frame" style="width: 100%; border-radius: 8px;">
+                </div>
+                <div class="video-controls">
+                    <button class="btn btn-primary" id="playBtn" onclick="startAnalysis()">
+                        ▶️ Start Analysis
+                    </button>
+                    <button class="btn btn-secondary" id="pauseBtn" onclick="pauseAnalysis()" style="display: none;">
+                        ⏸️ Pause
+                    </button>
+                    <button class="btn btn-secondary" onclick="resetAnalysis()">
+                        🔄 Reset
+                    </button>
+                </div>
+                <div class="video-info" id="videoInfo"></div>
+            </div>
+
+            <!-- Metrics Panel -->
+            <div class="metrics-panel">
+                <div class="metric-card glass-card" id="speedCard">
+                    <div class="metric-icon">🚗</div>
+                    <div class="metric-info">
+                        <div class="metric-label">Speed</div>
+                        <div class="metric-value" id="speedValue">0 km/h</div>
+                    </div>
+                </div>
+
+                <div class="metric-card glass-card" id="alertnessCard">
+                    <div class="metric-icon">👁️</div>
+                    <div class="metric-info">
+                        <div class="metric-label">Alertness</div>
+                        <div class="metric-value" id="alertnessValue">0%</div>
+                    </div>
+                </div>
+
+                <div class="metric-card glass-card" id="trafficCard">
+                    <div class="metric-icon">🚦</div>
+                    <div class="metric-info">
+                        <div class="metric-label">Traffic</div>
+                        <div class="metric-value" id="trafficValue">0%</div>
+                    </div>
+                </div>
+
+                <div class="metric-card glass-card risk-card" id="riskCard">
+                    <div class="metric-icon">⚠️</div>
+                    <div class="metric-info">
+                        <div class="metric-label">Risk Score</div>
+                        <div class="metric-value" id="riskValue">0</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Alerts Panel -->
+        <div class="alerts-panel glass-card">
+            <h3>🔔 Live Alerts</h3>
+            <div id="alertsContainer" class="alerts-container">
+                <div class="no-alerts">No alerts yet. Upload and analyze a video.</div>
+            </div>
+        </div>
+
+        <!-- Risk Timeline -->
+        <div class="timeline-panel glass-card">
+            <h3>📊 Risk Timeline</h3>
+            <canvas id="riskChart" width="800" height="200"></canvas>
+        </div>
+    </div>
+</div>
+
+<style>
+.video-analysis-container {
+    max-width: 1600px;
+    margin: 2rem auto;
+    padding: 0 2rem;
+}
+
+.page-header {
+    text-align: center;
+    margin-bottom: 2rem;
+}
+
+.page-header h1 {
+    font-size: 2.5rem;
+    margin-bottom: 0.5rem;
+}
+
+.subtitle {
+    color: var(--text-secondary);
+    font-size: 1.1rem;
+}
+
+.upload-section {
+    margin-bottom: 2rem;
+}
+
+.upload-area {
+    text-align: center;
+    padding: 3rem;
+    border: 2px dashed rgba(79, 70, 229, 0.5);
+    border-radius: 12px;
+    cursor: pointer;
+    transition: all 0.3s;
+}
+
+.upload-area:hover {
+    border-color: var(--primary);
+    background: rgba(79, 70, 229, 0.05);
+}
+
+.upload-area.drag-over {
+    border-color: var(--accent);
+    background: rgba(34, 211, 238, 0.1);
+}
+
+.upload-icon {
+    font-size: 4rem;
+    margin-bottom: 1rem;
+}
+
+.file-types {
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+    margin: 1rem 0;
+}
+
+.upload-progress {
+    padding: 2rem;
+    text-align: center;
+}
+
+.progress-bar {
+    width: 100%;
+    height: 30px;
+    background: rgba(30, 41, 59, 0.8);
+    border-radius: 15px;
+    overflow: hidden;
+    margin-bottom: 1rem;
+}
+
+.progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--primary), var(--accent));
+    width: 0%;
+    transition: width 0.3s;
+}
+
+.analysis-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 2rem;
+    margin-bottom: 2rem;
+}
+
+.video-panel {
+    padding: 1.5rem;
+}
+
+.video-container {
+    margin: 1rem 0;
+    background: #000;
+    border-radius: 8px;
+    min-height: 400px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.video-controls {
+    display: flex;
+    gap: 1rem;
+    margin-top: 1rem;
+}
+
+.video-info {
+    margin-top: 1rem;
+    padding: 1rem;
+    background: rgba(30, 41, 59, 0.5);
+    border-radius: 8px;
+    font-size: 0.9rem;
+}
+
+.metric-card {
+    border: 2px solid rgba(79, 70, 229, 0.3);
+    transition: all 0.3s ease;
+}
+
+.metric-card.updating {
+    transform: scale(1.05);
+    box-shadow: 0 0 20px rgba(79, 70, 229, 0.5);
+}
+
+.metrics-panel {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1rem;
+}
+
+.alerts-container {
+    max-height: 400px;
+    overflow-y: auto;
+}
+
+.no-alerts {
+    text-align: center;
+    color: var(--text-secondary);
+    padding: 2rem;
+}
+
+.alert-item {
+    padding: 1rem;
+    margin-bottom: 0.5rem;
+    border-radius: 8px;
+    border-left: 4px solid;
+    animation: slideIn 0.3s;
+}
+
+.alert-danger {
+    background: rgba(239, 68, 68, 0.1);
+    border-color: var(--danger);
+}
+
+.alert-warning {
+    background: rgba(245, 158, 11, 0.1);
+    border-color: var(--warning);
+}
+
+.alert-success {
+    background: rgba(16, 185, 129, 0.1);
+    border-color: var(--success);
+}
+
+.alert-icon {
+    font-size: 1.5rem;
+    margin-right: 0.5rem;
+}
+
+.timeline-panel {
+    padding: 1.5rem;
+}
+
+#riskChart {
+    width: 100%;
+    height: auto;
+}
+
+@keyframes slideIn {
+    from {
+        transform: translateX(-100%);
+        opacity: 0;
+    }
+    to {
+        transform: translateX(0);
+        opacity: 1;
+    }
+}
+</style>
+<script>
+let currentFilename = null;
+let analysisActive = false;
+let riskData = [];
+let riskChart = null;
+let frameNumber = 0;
+let analysisInterval = null;
+
+// Drag and drop
+const uploadArea = document.getElementById('uploadArea');
+const videoInput = document.getElementById('videoInput');
+
+uploadArea.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    uploadArea.classList.add('drag-over');
+});
+
+uploadArea.addEventListener('dragleave', () => {
+    uploadArea.classList.remove('drag-over');
+});
+
+uploadArea.addEventListener('drop', (e) => {
+    e.preventDefault();
+    uploadArea.classList.remove('drag-over');
+    
+    const files = e.dataTransfer.files;
+    if (files.length > 0) {
+        handleFileUpload(files[0]);
+    }
+});
+
+uploadArea.addEventListener('click', () => {
+    videoInput.click();
+});
+
+videoInput.addEventListener('change', (e) => {
+    if (e.target.files.length > 0) {
+        handleFileUpload(e.target.files[0]);
+    }
+});
+
+function handleFileUpload(file) {
+    // Validate file type
+    const allowedTypes = ['video/mp4', 'video/avi', 'video/x-msvideo', 'video/quicktime', 'video/x-matroska'];
+    if (!allowedTypes.includes(file.type) && !file.name.match(/\.(mp4|avi|mov|mkv)$/i)) {
+        alert('Invalid file type. Please upload MP4, AVI, MOV, or MKV files.');
+        return;
+    }
+    
+    // Validate file size (500MB)
+    if (file.size > 500 * 1024 * 1024) {
+        alert('File too large. Maximum size is 500MB.');
+        return;
+    }
+    
+    // Show progress
+    document.getElementById('uploadSection').querySelector('.upload-area').style.display = 'none';
+    document.getElementById('uploadProgress').style.display = 'block';
+    
+    // Upload file
+    const formData = new FormData();
+    formData.append('video', file);
+    
+    const xhr = new XMLHttpRequest();
+    
+    xhr.upload.addEventListener('progress', (e) => {
+        if (e.lengthComputable) {
+            const percent = (e.loaded / e.total) * 100;
+            document.getElementById('progressFill').style.width = percent + '%';
+            document.getElementById('progressText').textContent = `Uploading... ${Math.round(percent)}%`;
+        }
+    });
+    
+    xhr.addEventListener('load', () => {
+        if (xhr.status === 200) {
+            const response = JSON.parse(xhr.responseText);
+            if (response.success) {
+                currentFilename = response.filename;
+                showAnalysisSection(response.video_info);
+            } else {
+                alert('Upload failed: ' + response.error);
+                resetUpload();
+            }
+        } else {
+            alert('Upload failed. Please try again.');
+            resetUpload();
+        }
+    });
+    
+    xhr.addEventListener('error', () => {
+        alert('Upload failed. Please try again.');
+        resetUpload();
+    });
+    
+    xhr.open('POST', '/api/upload_video');
+    xhr.send(formData);
+}
+
+function showAnalysisSection(videoInfo) {
+    document.getElementById('uploadSection').style.display = 'none';
+    document.getElementById('analysisSection').style.display = 'block';
+    
+    // Show video info
+    const infoHtml = `
+        <strong>Video Information:</strong><br>
+        Duration: ${videoInfo.duration}s | 
+        Resolution: ${videoInfo.width}x${videoInfo.height} | 
+        FPS: ${videoInfo.fps} | 
+        Frames: ${videoInfo.total_frames}
+    `;
+    document.getElementById('videoInfo').innerHTML = infoHtml;
+    
+    // Initialize chart
+    initRiskChart();
+}
+
+function startAnalysis() {
+    if (!currentFilename) {
+        alert('Upload video first');
+        return;
+    }
+    
+    console.log('=== STARTING ANALYSIS ===');
+    console.log('Current filename:', currentFilename);
+    
+    analysisActive = true;
+    document.getElementById('playBtn').style.display = 'none';
+    document.getElementById('pauseBtn').style.display = 'inline-block';
+    
+    // Start streaming video analysis
+    const videoFrame = document.getElementById('videoFrame');
+    videoFrame.src = `/api/analyze_video/${currentFilename}`;
+    
+    // Reset frame number
+    frameNumber = 0;
+    
+    // Test: Manually set values to verify UI works
+    console.log('Testing UI update with dummy data...');
+    document.getElementById('speedValue').textContent = '75 km/h';
+    document.getElementById('alertnessValue').textContent = '85%';
+    document.getElementById('trafficValue').textContent = '45%';
+    document.getElementById('riskValue').textContent = '35';
+    console.log('Dummy data set. If you see values, UI is working.');
+    
+    // Start polling for analysis data after 1 second
+    setTimeout(() => {
+        console.log('Starting polling...');
+        analysisInterval = setInterval(fetchAnalysis, 400);
+    }, 1000);
+}
+
+function fetchAnalysis() {
+    if (!analysisActive || !currentFilename) {
+        console.log('fetchAnalysis skipped - active:', analysisActive, 'filename:', currentFilename);
+        return;
+    }
+    
+    const url = `/api/video_frame_analysis/${currentFilename}/${frameNumber}`;
+    console.log('Fetching:', url);
+    
+    fetch(url)
+        .then(res => {
+            console.log('Response status:', res.status);
+            if (!res.ok) {
+                throw new Error(`HTTP error! status: ${res.status}`);
+            }
+            return res.json();
+        })
+        .then(data => {
+            console.log('API Response:', data);
+            
+            if (!data.success) {
+                console.log('API returned success=false, error:', data.error);
+                return;
+            }
+            
+            const a = data.analysis;
+            console.log('Analysis Data:', a);
+            console.log('Keys in analysis:', Object.keys(a));
+            
+            if (!a) {
+                console.error('No analysis data in response');
+                return;
+            }
+            
+            try {
+                updateVideoMetrics(a);
+            } catch (e) {
+                console.error('Error in updateVideoMetrics:', e);
+            }
+            
+            try {
+                updateVideoAlerts(a);
+            } catch (e) {
+                console.error('Error in updateVideoAlerts:', e);
+            }
+            
+            try {
+                updateRiskChart(a);
+            } catch (e) {
+                console.error('Error in updateRiskChart:', e);
+            }
+            
+            frameNumber++;
+        })
+        .catch(err => {
+            console.error('Fetch error:', err);
+            console.error('Failed URL:', url);
+            console.error('Frame number:', frameNumber);
+            console.error('Filename:', currentFilename);
+        });
+}
+
+function pauseAnalysis() {
+    analysisActive = false;
+    clearInterval(analysisInterval);
+    document.getElementById('playBtn').style.display = 'inline-block';
+    document.getElementById('pauseBtn').style.display = 'none';
+}
+
+function resetAnalysis() {
+    analysisActive = false;
+    clearInterval(analysisInterval);
+    currentFilename = null;
+    frameNumber = 0;
+    riskData = [];
+    
+    document.getElementById('analysisSection').style.display = 'none';
+    document.getElementById('uploadSection').style.display = 'block';
+    document.getElementById('uploadSection').querySelector('.upload-area').style.display = 'block';
+    document.getElementById('uploadProgress').style.display = 'none';
+    document.getElementById('progressFill').style.width = '0%';
+    document.getElementById('videoInput').value = '';
+    document.getElementById('videoFrame').src = '';
+    
+    // Clear alerts
+    document.getElementById('alertsContainer').innerHTML = '<div class="no-alerts">No alerts yet. Upload and analyze a video.</div>';
+    
+    // Reset metrics
+    document.getElementById('speedValue').textContent = '0 km/h';
+    document.getElementById('alertnessValue').textContent = '0%';
+    document.getElementById('trafficValue').textContent = '0%';
+    document.getElementById('riskValue').textContent = '0';
+}
+
+function pollAnalysisData() {
+    if (!analysisActive) return;
+    
+    // Simulate getting analysis data (in real implementation, parse from video stream headers)
+    fetch(`/api/video_frame_analysis/${currentFilename}/${Math.floor(Math.random() * 100)}`)
+        .then(res => res.json())
+        .then(data => {
+            if (data.success) {
+                updateMetrics(data.analysis);
+                updateAlerts(data.analysis.alerts);
+                updateRiskChart(data.analysis);
+            }
+            
+            // Continue polling
+            if (analysisActive) {
+                setTimeout(pollAnalysisData, 100);
+            }
+        })
+        .catch(err => {
+            console.error('Analysis error:', err);
+        });
+}
+
+function updateVideoMetrics(a) {
+    try {
+        if (!a) {
+            console.error('updateMetrics called with null/undefined data');
+            return;
+        }
+        
+        console.log('=== updateMetrics START ===');
+        console.log('Full analysis object:', JSON.stringify(a));
+        
+        // Support both old and new key formats
+        const speed = a.speed_estimate || a.speed || 0;
+        const alertness = a.driver_alertness || a.alertness || 0;
+        const traffic = a.traffic_density || a.traffic || 0;
+        const risk = a.risk_score || a.risk || 0;
+        
+        console.log('Extracted values:', {speed, alertness, traffic, risk});
+        
+        // Add updating animation
+        const cards = ['speedCard', 'alertnessCard', 'trafficCard', 'riskCard'];
+        cards.forEach(cardId => {
+            const card = document.getElementById(cardId);
+            if (card) {
+                card.classList.add('updating');
+                setTimeout(() => card.classList.remove('updating'), 300);
+            }
+        });
+        
+        // Update values with proper rounding
+        const speedEl = document.getElementById('speedValue');
+        const alertnessEl = document.getElementById('alertnessValue');
+        const trafficEl = document.getElementById('trafficValue');
+        const riskEl = document.getElementById('riskValue');
+        
+        if (speedEl) {
+            speedEl.textContent = Math.round(speed) + ' km/h';
+            console.log('Updated speed to:', speedEl.textContent);
+        }
+        
+        if (alertnessEl) {
+            alertnessEl.textContent = Math.round(alertness) + '%';
+            console.log('Updated alertness to:', alertnessEl.textContent);
+        }
+        
+        if (trafficEl) {
+            trafficEl.textContent = Math.round(traffic) + '%';
+            console.log('Updated traffic to:', trafficEl.textContent);
+        }
+        
+        if (riskEl) {
+            riskEl.textContent = Math.round(risk);
+            console.log('Updated risk to:', riskEl.textContent);
+        }
+        
+        // Update card colors
+        const speedCard = document.getElementById('speedCard');
+        if (speedCard) {
+            speedCard.style.borderColor = speed > 80 ? '#EF4444' : '#10B981';
+        }
+        
+        const alertnessCard = document.getElementById('alertnessCard');
+        if (alertnessCard) {
+            alertnessCard.style.borderColor = alertness < 60 ? '#EF4444' : '#10B981';
+        }
+        
+        const trafficCard = document.getElementById('trafficCard');
+        if (trafficCard) {
+            trafficCard.style.borderColor = traffic > 70 ? '#EF4444' : '#10B981';
+        }
+        
+        const riskCard = document.getElementById('riskCard');
+        if (riskCard) {
+            if (risk > 70) {
+                riskCard.style.borderColor = '#EF4444';
+            } else if (risk > 40) {
+                riskCard.style.borderColor = '#F59E0B';
+            } else {
+                riskCard.style.borderColor = '#10B981';
+            }
+        }
+        
+        console.log('=== updateMetrics END ===');
+    } catch (error) {
+        console.error('Exception in updateMetrics:', error);
+    }
+}
+
+function updateVideoAlerts(a) {
+    try {
+        console.log('=== updateAlerts START ===');
+        
+        const container = document.getElementById('alertsContainer');
+        if (!container) {
+            console.error('alertsContainer not found');
+            return;
+        }
+        
+        container.innerHTML = '';
+        
+        // Support both old and new key formats
+        const speed = a.speed_estimate || a.speed || 0;
+        const alertness = a.driver_alertness || a.alertness || 0;
+        const traffic = a.traffic_density || a.traffic || 0;
+        const risk = a.risk_score || a.risk || 0;
+        
+        console.log('Alert values:', {speed, alertness, traffic, risk});
+        console.log('Alerts array from backend:', a.alerts);
+        
+        let alertsAdded = 0;
+        
+        // Check if alerts array exists (from backend)
+        if (a.alerts && Array.isArray(a.alerts) && a.alerts.length > 0) {
+            console.log('Using backend alerts, count:', a.alerts.length);
+            a.alerts.forEach(alert => {
+                const alertDiv = document.createElement('div');
+                alertDiv.className = `alert-item alert-${alert.type}`;
+                alertDiv.innerHTML = `
+                    <span class="alert-icon">${alert.icon}</span>
+                    <strong>${alert.message}</strong>
+                `;
+                container.appendChild(alertDiv);
+                alertsAdded++;
+            });
+        } else {
+            console.log('No backend alerts, generating from values');
+            // Generate alerts based on values
+            let alertHTML = '';
+            
+            if (speed > 80) {
+                alertHTML += `<div class="alert-item alert-warning"><span class="alert-icon">⚠️</span><strong>Speed too high. Reduce speed.</strong></div>`;
+                alertsAdded++;
+            }
+            
+            if (alertness < 60) {
+                alertHTML += `<div class="alert-item alert-danger"><span class="alert-icon">🔴</span><strong>Driver appears drowsy. Take a break.</strong></div>`;
+                alertsAdded++;
+            }
+            
+            if (traffic > 70) {
+                alertHTML += `<div class="alert-item alert-warning"><span class="alert-icon">⚠️</span><strong>Heavy traffic ahead. Drive carefully.</strong></div>`;
+                alertsAdded++;
+            }
+            
+            if (risk > 60) {
+                alertHTML += `<div class="alert-item alert-danger"><span class="alert-icon">🔴</span><strong>High risk driving detected.</strong></div>`;
+                alertsAdded++;
+            }
+            
+            if (alertHTML === '') {
+                alertHTML = `<div class="alert-item alert-success"><span class="alert-icon">🟢</span><strong>Safe driving conditions.</strong></div>`;
+                alertsAdded++;
+            }
+            
+            container.innerHTML = alertHTML;
+        }
+        
+        console.log('Total alerts added:', alertsAdded);
+        console.log('Container innerHTML length:', container.innerHTML.length);
+        console.log('=== updateAlerts END ===');
+    } catch (error) {
+        console.error('Exception in updateAlerts:', error);
+        console.error('Stack:', error.stack);
+    }
+}
+
+function initRiskChart() {
+    const canvas = document.getElementById('riskChart');
+    const ctx = canvas.getContext('2d');
+    
+    // Simple chart implementation
+    riskChart = {
+        canvas: canvas,
+        ctx: ctx,
+        data: []
+    };
+}
+
+function updateRiskChart(analysis) {
+    // Support both old and new key formats
+    const risk = analysis.risk_score || analysis.risk || 0;
+    
+    riskData.push(risk);
+    if (riskData.length > 50) {
+        riskData.shift();
+    }
+    
+    // Draw chart
+    const ctx = riskChart.ctx;
+    const canvas = riskChart.canvas;
+    
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    // Draw grid
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+        const y = (canvas.height / 4) * i;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+    }
+    
+    // Draw risk line
+    if (riskData.length > 1) {
+        ctx.strokeStyle = '#4F46E5';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        
+        riskData.forEach((risk, index) => {
+            const x = (canvas.width / (riskData.length - 1)) * index;
+            const y = canvas.height - (risk / 100) * canvas.height;
+            
+            if (index === 0) {
+                ctx.moveTo(x, y);
+            } else {
+                ctx.lineTo(x, y);
+            }
+        });
+        
+        ctx.stroke();
+    }
+}
+
+function resetUpload() {
+    document.getElementById('uploadSection').querySelector('.upload-area').style.display = 'block';
+    document.getElementById('uploadProgress').style.display = 'none';
+    document.getElementById('progressFill').style.width = '0%';
+}
+</script>
+
+{% endblock %}

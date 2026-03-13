@@ -2,13 +2,16 @@ import random
 import requests
 from datetime import datetime
 import numpy as np
+from modules.gps_tracker import GPSTracker
 
 class DataCollector:
     def __init__(self):
         self.weather_api_key = "YOUR_API_KEY"  # Replace with your OpenWeatherMap API key
+        self.gps_tracker = GPSTracker(google_maps_api_key="YOUR_GOOGLE_MAPS_API_KEY")
         
-        # Karnataka districts with coordinates
+        # Karnataka districts and major Indian cities with coordinates
         self.karnataka_districts = {
+            # Karnataka Districts (12)
             'Bengaluru': (12.9716, 77.5946),
             'Mysuru': (12.2958, 76.6394),
             'Hubballi': (15.3647, 75.1240),
@@ -17,29 +20,34 @@ class DataCollector:
             'Kalaburagi': (17.3297, 76.8343),
             'Ballari': (15.1394, 76.9214),
             'Shivamogga': (13.9299, 75.5681),
-            'Udupi': (13.3409, 74.7421),
             'Mangaluru': (12.9141, 74.8560),
             'Tumakuru': (13.3392, 77.1006),
-            'Davangere': (14.4644, 75.9218),
-            'Chitradurga': (14.2226, 76.3980),
             'Bidar': (17.9130, 77.5200),
             'Vijayapura': (16.8302, 75.7100),
-            'Bagalkot': (16.1697, 75.6947),
-            'Hassan': (13.0072, 76.0962),
-            'Kolar': (13.1358, 78.1298),
-            'Mandya': (12.5244, 76.8951),
-            'Ramanagara': (12.7172, 77.2800)
+            # Major Indian Cities
+            'Hyderabad': (17.3850, 78.4867),
+            'Mumbai': (19.0760, 72.8777),
+            'Delhi': (28.7041, 77.1025),
+            'Chennai': (13.0827, 80.2707),
+            'Pune': (18.5204, 73.8567)
         }
     
     def get_weather_for_district(self, district_name):
         """Get real weather data from OpenWeatherMap API for Karnataka district"""
         try:
+            # Check if API key is configured
+            if self.weather_api_key == "YOUR_API_KEY":
+                print(f"Warning: Weather API key not configured. Using simulation for {district_name}")
+                return self._simulate_weather_detailed()
+            
             # Add Karnataka state to query for better accuracy
             url = f"https://api.openweathermap.org/data/2.5/weather?q={district_name},IN&appid={self.weather_api_key}&units=metric"
+            print(f"Fetching weather for {district_name} from API...")
             response = requests.get(url, timeout=5)
             
             if response.status_code == 200:
                 data = response.json()
+                print(f"Weather data received for {district_name}: {data['weather'][0]['main']}, {data['main']['temp']}°C")
                 return {
                     'temperature': round(data['main']['temp'], 1),
                     'weather': data['weather'][0]['main'],
@@ -48,9 +56,10 @@ class DataCollector:
                     'description': data['weather'][0]['description']
                 }
             else:
+                print(f"Weather API returned status {response.status_code} for {district_name}")
                 return self._simulate_weather_detailed()
         except Exception as e:
-            print(f"Weather API Error: {e}")
+            print(f"Weather API Error for {district_name}: {e}")
             return self._simulate_weather_detailed()
     
     def _simulate_weather_detailed(self):
@@ -70,7 +79,7 @@ class DataCollector:
         return self.karnataka_districts.get(district, (15.3647, 75.1240))
     
     def get_all_districts(self):
-        """Get list of all Karnataka districts"""
+        """Get list of all Karnataka districts and major cities"""
         return sorted(self.karnataka_districts.keys())
         
     def get_vehicle_speed(self):
@@ -83,30 +92,30 @@ class DataCollector:
         weights = [0.5, 0.2, 0.1, 0.1, 0.1]
         return random.choices(conditions, weights=weights)[0]
     
-    def get_traffic_density(self, district=None):
-        """Get traffic density based on time of day and location"""
-        hour = datetime.now().hour
+    def get_traffic_density(self, district=None, use_real_api=True):
+        """Get traffic density from Google Maps API or fallback to simulation"""
+        if use_real_api and district:
+            # Get coordinates for district
+            coords = self.get_district_coordinates(district)
+            if coords:
+                lat, lon = coords
+                # Get real traffic from Google Maps
+                traffic_data = self.gps_tracker.get_real_traffic(lat, lon)
+                return traffic_data['density'], traffic_data['level'], traffic_data['color']
         
-        # Major cities have higher base traffic
-        major_cities = ['Bengaluru', 'Mysuru', 'Hubballi', 'Mangaluru', 'Belagavi']
+        # Fallback to time-based simulation
+        hour = datetime.now().hour
+        major_cities = ['Bengaluru', 'Mysuru', 'Hubballi', 'Mangaluru', 'Belagavi', 'Hyderabad', 'Mumbai', 'Delhi', 'Chennai', 'Pune']
         is_major_city = district in major_cities if district else False
         
-        # Morning rush hour (8-10 AM)
-        if 8 <= hour <= 10:
+        if 8 <= hour <= 10 or 17 <= hour <= 19:
             traffic_level = "High"
             traffic_value = random.uniform(80, 100) if is_major_city else random.uniform(60, 85)
             traffic_color = "red"
-        # Evening rush hour (5-7 PM)
-        elif 17 <= hour <= 19:
-            traffic_level = "High"
-            traffic_value = random.uniform(85, 100) if is_major_city else random.uniform(65, 90)
-            traffic_color = "red"
-        # Night time (10 PM - 5 AM)
         elif 22 <= hour or hour <= 5:
             traffic_level = "Low"
             traffic_value = random.uniform(5, 25) if is_major_city else random.uniform(0, 15)
             traffic_color = "green"
-        # Regular hours
         else:
             traffic_level = "Medium"
             traffic_value = random.uniform(40, 70) if is_major_city else random.uniform(25, 55)
@@ -119,24 +128,36 @@ class DataCollector:
         types = ['Highway', 'City', 'Rural']
         return random.choice(types)
     
-    def collect_all_data(self, district="Hubballi"):
+    def collect_all_data(self, district="Hubballi", use_real_traffic=True):
         """Collect all driving parameters for Karnataka district"""
-        weather_data = self.get_weather_for_district(district)
-        traffic_value, traffic_level, traffic_color = self.get_traffic_density(district)
+        print(f"\n=== Collecting data for: {district} ===")
         
-        return {
-            'speed': self.get_vehicle_speed(),
-            'weather': weather_data['weather'],
-            'temperature': weather_data['temperature'],
-            'humidity': weather_data['humidity'],
-            'wind_speed': weather_data['wind_speed'],
-            'weather_description': weather_data['description'],
-            'traffic_density': traffic_value,
-            'traffic_level': traffic_level,
-            'traffic_color': traffic_color,
-            'road_type': self.get_road_type(),
-            'timestamp': datetime.now(),
-            'district': district,
-            'location': f"{district}, Karnataka",
-            'coordinates': self.get_district_coordinates(district)
+        weather_data = self.get_weather_for_district(district)
+        traffic_value, traffic_level, traffic_color = self.get_traffic_density(district, use_real_traffic)
+        coords = self.get_district_coordinates(district)
+        
+        # Update GPS location
+        gps_location = self.gps_tracker.update_location(coords[0], coords[1])
+        
+        result = {
+            'speed': float(self.get_vehicle_speed()),
+            'weather': str(weather_data['weather']),
+            'temperature': float(weather_data['temperature']),
+            'humidity': int(weather_data['humidity']),
+            'wind_speed': float(weather_data['wind_speed']),
+            'weather_description': str(weather_data['description']),
+            'traffic_density': float(traffic_value),
+            'traffic_level': str(traffic_level),
+            'traffic_color': str(traffic_color),
+            'road_type': str(self.get_road_type()),
+            'timestamp': datetime.now().isoformat(),
+            'district': str(district),
+            'location': str(district if district in ['Hyderabad', 'Mumbai', 'Delhi', 'Chennai', 'Pune'] else f"{district}, Karnataka"),
+            'coordinates': [float(coords[0]), float(coords[1])],
+            'gps': gps_location
         }
+        
+        print(f"Data collected: Weather={result['weather']}, Temp={result['temperature']}°C, Humidity={result['humidity']}%, Traffic={result['traffic_level']}")
+        print(f"=== End data collection for {district} ===\n")
+        
+        return result

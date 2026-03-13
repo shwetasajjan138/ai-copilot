@@ -1,0 +1,765 @@
+{% extends "base.html" %}
+
+{% block title %}Driver Detection{% endblock %}
+
+{% block content %}
+<div class="detection-container">
+    <h1 class="page-title">Driver Monitoring System</h1>
+    
+    <div class="detection-grid">
+        <div class="video-panel glass-card">
+            <h2>Live Camera Feed</h2>
+            <div class="video-container">
+                <img id="videoFeed" src="{{ url_for('video_feed') }}" alt="Camera Feed" style="width: 100%; border-radius: 8px;">
+                <div class="instructions-overlay hidden" id="instructionsOverlay">
+                    <div class="instructions-content">
+                        <h3>📹 Driver Monitoring Instructions</h3>
+                        <div class="instructions-grid">
+                            <div class="instruction-item">
+                                <span class="instruction-icon">👁️</span>
+                                <span>Keep eyes open and on the road</span>
+                            </div>
+                            <div class="instruction-item">
+                                <span class="instruction-icon">👤</span>
+                                <span>Face forward, avoid turning head</span>
+                            </div>
+                            <div class="instruction-item">
+                                <span class="instruction-icon">📱</span>
+                                <span>No phone usage while driving</span>
+                            </div>
+                            <div class="instruction-item">
+                                <span class="instruction-icon">😴</span>
+                                <span>System detects yawning & fatigue</span>
+                            </div>
+                        </div>
+                        <button class="close-instructions" onclick="closeInstructions()">Got it! ✓</button>
+                    </div>
+                </div>
+            </div>
+            <div class="video-controls">
+                <button class="btn btn-primary" id="startMonitorBtn" onclick="toggleMonitoring()">
+                    Start Monitoring
+                </button>
+                <button class="btn btn-secondary" onclick="showInstructions()" style="margin-left: 10px;">
+                    📋 Instructions
+                </button>
+                <button class="btn btn-success" id="voiceToggleBtn" onclick="toggleVoice()" style="margin-left: 10px;">
+                    🔊 Voice On
+                </button>
+            </div>
+        </div>
+
+        <div class="status-panel">
+            <div class="glass-card status-card">
+                <h3>Driver Status</h3>
+                <div class="status-indicator" id="driverStatus">
+                    <div class="status-dot status-safe"></div>
+                    <span>Alert</span>
+                </div>
+                <div class="status-metrics">
+                    <div class="metric">
+                        <span class="metric-label">Alertness</span>
+                        <span class="metric-value" id="alertness">100%</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Eye Status</span>
+                        <span class="metric-value" id="eyeStatus">Open</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">EAR (Eye Ratio)</span>
+                        <span class="metric-value" id="earValue">0.300</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Yawning</span>
+                        <span class="metric-value" id="yawnStatus">No</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Blinks/min</span>
+                        <span class="metric-value" id="blinkRate">15</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Head Direction</span>
+                        <span class="metric-value" id="headDirection">Forward</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Fatigue Level</span>
+                        <span class="metric-value" id="fatigueLevel">None</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="glass-card alerts-card">
+                <h3>Active Alerts</h3>
+                <div id="alertsList" class="alerts-list">
+                    <div class="alert-item alert-info">
+                        <span class="alert-icon">ℹ️</span>
+                        <span>System ready</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="glass-card recommendations-card">
+                <h3>Recommendations</h3>
+                <div id="recommendationsList" class="recommendations-list">
+                    <p class="text-muted">Start monitoring to receive recommendations</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// Global variables
+let monitoringActive = false;
+let pollingInterval = null;
+let voiceEnabled = true;
+let audioContext = null;
+let currentSirenLevel = 0;
+let sirenIntervalId = null;
+
+// Initialize Audio Context
+function initAudioContext() {
+    if (!audioContext) {
+        audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    }
+}
+
+// Instructions functions
+function showInstructions() {
+    console.log('Show instructions clicked');
+    const overlay = document.getElementById('instructionsOverlay');
+    if (overlay) {
+        overlay.classList.remove('hidden');
+    }
+}
+
+function closeInstructions() {
+    console.log('Close instructions clicked');
+    const overlay = document.getElementById('instructionsOverlay');
+    if (overlay) {
+        overlay.classList.add('hidden');
+    }
+}
+
+// Toggle monitoring
+function toggleMonitoring() {
+    monitoringActive = !monitoringActive;
+    const btn = document.getElementById('startMonitorBtn');
+    
+    if (monitoringActive) {
+        btn.textContent = 'Stop Monitoring';
+        btn.classList.add('btn-danger');
+        btn.classList.remove('btn-primary');
+        startDataPolling();
+        console.log('Monitoring started');
+    } else {
+        btn.textContent = 'Start Monitoring';
+        btn.classList.remove('btn-danger');
+        btn.classList.add('btn-primary');
+        if (pollingInterval) {
+            clearInterval(pollingInterval);
+            pollingInterval = null;
+        }
+        stopAmbulanceSiren();
+        console.log('Monitoring stopped');
+    }
+}
+
+// Toggle voice
+function toggleVoice() {
+    voiceEnabled = !voiceEnabled;
+    const btn = document.getElementById('voiceToggleBtn');
+    if (btn) {
+        btn.textContent = voiceEnabled ? '🔊 Voice On' : '🔇 Voice Off';
+        btn.style.background = voiceEnabled ? 'linear-gradient(135deg, #10B981 0%, #059669 100%)' : 'linear-gradient(135deg, #6B7280 0%, #4B5563 100%)';
+    }
+    console.log('Voice ' + (voiceEnabled ? 'enabled' : 'disabled'));
+}
+
+// Start data polling
+function startDataPolling() {
+    if (pollingInterval) {
+        clearInterval(pollingInterval);
+    }
+    
+    fetchAndUpdate();
+    pollingInterval = setInterval(fetchAndUpdate, 1000); // Poll every second
+}
+
+// Fetch and update data
+function fetchAndUpdate() {
+    if (!monitoringActive) return;
+    
+    fetch('/api/data')
+        .then(res => res.json())
+        .then(data => {
+            console.log('Data received:', data);
+            updateDriverStatus(data.driver);
+            updateAlerts(data.driver, data.risk);
+            updateRecommendations(data.recommendations);
+            handleSirenAlert(data.driver);
+        })
+        .catch(err => {
+            console.error('Error fetching data:', err);
+        });
+}
+
+// Update driver status
+function updateDriverStatus(driver) {
+    // Alertness
+    const alertness = Math.round(driver.alertness);
+    document.getElementById('alertness').textContent = alertness + '%';
+    document.getElementById('alertness').style.color = alertness > 75 ? '#10B981' : alertness > 50 ? '#F59E0B' : '#EF4444';
+    
+    // Eye status
+    const eyeStatusEl = document.getElementById('eyeStatus');
+    eyeStatusEl.textContent = driver.eyes_closed ? 'Closed' : 'Open';
+    eyeStatusEl.style.color = driver.eyes_closed ? '#EF4444' : '#10B981';
+    
+    // EAR value
+    const earValueEl = document.getElementById('earValue');
+    const earValue = driver.ear || 0.3;
+    earValueEl.textContent = earValue.toFixed(3);
+    earValueEl.style.color = earValue < 0.20 ? '#EF4444' : earValue < 0.25 ? '#F59E0B' : '#10B981';
+    
+    // Yawn status
+    const yawnStatusEl = document.getElementById('yawnStatus');
+    yawnStatusEl.textContent = driver.yawn_detected ? 'Yes' : 'No';
+    yawnStatusEl.style.color = driver.yawn_detected ? '#EF4444' : '#10B981';
+    
+    // Blink rate
+    const blinkRateEl = document.getElementById('blinkRate');
+    const blinkRate = Math.round(driver.blink_frequency || 15);
+    blinkRateEl.textContent = blinkRate;
+    blinkRateEl.style.color = (blinkRate > 30 || blinkRate < 8) ? '#EF4444' : (blinkRate > 25 || blinkRate < 10) ? '#F59E0B' : '#10B981';
+    
+    // Head direction
+    const headDirectionEl = document.getElementById('headDirection');
+    const direction = driver.head_direction || 'forward';
+    headDirectionEl.textContent = direction.charAt(0).toUpperCase() + direction.slice(1);
+    headDirectionEl.style.color = driver.head_turned ? '#F59E0B' : '#10B981';
+    
+    // Fatigue level
+    const fatigueLevelEl = document.getElementById('fatigueLevel');
+    if (driver.fatigue_detected) {
+        fatigueLevelEl.textContent = driver.yawn_detected ? 'High (Yawning)' : driver.eyes_closed ? 'High (Eyes Closed)' : 'High';
+        fatigueLevelEl.style.color = '#EF4444';
+    } else if (alertness < 70) {
+        fatigueLevelEl.textContent = 'Moderate';
+        fatigueLevelEl.style.color = '#F59E0B';
+    } else {
+        fatigueLevelEl.textContent = 'None';
+        fatigueLevelEl.style.color = '#10B981';
+    }
+    
+    // Status indicator
+    const statusDiv = document.getElementById('driverStatus');
+    const dot = statusDiv.querySelector('.status-dot');
+    const statusText = statusDiv.querySelector('span');
+    
+    if (driver.fatigue_detected) {
+        dot.className = 'status-dot status-danger';
+        statusText.textContent = 'Drowsy';
+        statusText.style.color = '#EF4444';
+    } else if (driver.head_turned) {
+        dot.className = 'status-dot status-warning';
+        statusText.textContent = 'Distracted';
+        statusText.style.color = '#F59E0B';
+    } else if (alertness < 70) {
+        dot.className = 'status-dot status-warning';
+        statusText.textContent = 'Tired';
+        statusText.style.color = '#F59E0B';
+    } else {
+        dot.className = 'status-dot status-safe';
+        statusText.textContent = 'Alert';
+        statusText.style.color = '#10B981';
+    }
+}
+
+// Update alerts
+function updateAlerts(driver, risk) {
+    const alertsList = document.getElementById('alertsList');
+    alertsList.innerHTML = '';
+    
+    let hasAlerts = false;
+    
+    if (driver.fatigue_detected) {
+        addAlert('⚠️', 'Driver fatigue detected! Pull over safely.', 'alert-danger');
+        hasAlerts = true;
+    }
+    if (driver.eyes_closed) {
+        addAlert('👁️', 'Eyes closed detected - Keep eyes on road!', 'alert-danger');
+        hasAlerts = true;
+    }
+    if (driver.yawn_detected) {
+        addAlert('🥱', 'Yawning detected - Take a break!', 'alert-warning');
+        hasAlerts = true;
+    }
+    if (driver.head_turned) {
+        addAlert('👀', `Head turned ${driver.head_direction}! Keep eyes on road!', 'alert-warning');
+        hasAlerts = true;
+    }
+    if (risk.level === 2) {
+        addAlert('🚨', 'High risk situation - ' + risk.factors.join(', '), 'alert-danger');
+        hasAlerts = true;
+    } else if (risk.level === 1) {
+        addAlert('⚡', 'Moderate risk - ' + risk.factors.join(', '), 'alert-warning');
+        hasAlerts = true;
+    }
+    
+    if (!hasAlerts) {
+        addAlert('✓', 'All systems normal - Drive safely', 'alert-success');
+    }
+}
+
+function addAlert(icon, text, className) {
+    const alertsList = document.getElementById('alertsList');
+    const alert = document.createElement('div');
+    alert.className = `alert-item ${className}`;
+    alert.innerHTML = `<span class="alert-icon">${icon}</span><span>${text}</span>`;
+    alertsList.appendChild(alert);
+}
+
+// Update recommendations
+function updateRecommendations(recommendations) {
+    const list = document.getElementById('recommendationsList');
+    if (recommendations && recommendations.length > 0) {
+        list.innerHTML = recommendations.map(r => `<p>• ${r}</p>`).join('');
+    } else {
+        list.innerHTML = '<p class="text-muted">No recommendations at this time</p>';
+    }
+}
+
+// Ambulance siren system
+function handleSirenAlert(driver) {
+    if (!driver.alert_info) return;
+    
+    const sirenLevel = driver.alert_info.siren_level || 0;
+    
+    if (sirenLevel > 0 && sirenLevel !== currentSirenLevel) {
+        playAmbulanceSiren(sirenLevel);
+    } else if (sirenLevel === 0 && currentSirenLevel > 0) {
+        stopAmbulanceSiren();
+    }
+}
+
+function playAmbulanceSiren(level) {
+    if (level === 0) {
+        stopAmbulanceSiren();
+        return;
+    }
+    
+    initAudioContext();
+    
+    const sirenParams = [
+        { lowFreq: 600, highFreq: 800, duration: 0.5, volume: 0.3 },
+        { lowFreq: 650, highFreq: 900, duration: 0.45, volume: 0.4 },
+        { lowFreq: 700, highFreq: 1000, duration: 0.4, volume: 0.5 },
+        { lowFreq: 750, highFreq: 1100, duration: 0.38, volume: 0.6 },
+        { lowFreq: 800, highFreq: 1200, duration: 0.35, volume: 0.7 },
+        { lowFreq: 850, highFreq: 1300, duration: 0.32, volume: 0.75 },
+        { lowFreq: 900, highFreq: 1400, duration: 0.3, volume: 0.8 },
+        { lowFreq: 950, highFreq: 1500, duration: 0.28, volume: 0.85 },
+        { lowFreq: 1000, highFreq: 1600, duration: 0.25, volume: 0.9 },
+        { lowFreq: 1100, highFreq: 1800, duration: 0.22, volume: 1.0 }
+    ];
+    
+    const params = sirenParams[Math.min(level - 1, sirenParams.length - 1)];
+    
+    if (sirenIntervalId) {
+        clearInterval(sirenIntervalId);
+    }
+    
+    currentSirenLevel = level;
+    playWeeWooCycle(params);
+    
+    sirenIntervalId = setInterval(() => {
+        playWeeWooCycle(params);
+    }, params.duration * 1000 + 100);
+    
+    showSirenIndicator(level);
+}
+
+function playWeeWooCycle(params) {
+    const osc1 = audioContext.createOscillator();
+    const osc2 = audioContext.createOscillator();
+    const osc3 = audioContext.createOscillator();
+    const gainNode = audioContext.createGain();
+    
+    osc1.connect(gainNode);
+    osc2.connect(gainNode);
+    osc3.connect(gainNode);
+    gainNode.connect(audioContext.destination);
+    
+    const halfDuration = params.duration / 2;
+    const now = audioContext.currentTime;
+    
+    osc1.frequency.setValueAtTime(params.lowFreq, now);
+    osc1.frequency.exponentialRampToValueAtTime(params.highFreq, now + halfDuration);
+    osc1.frequency.exponentialRampToValueAtTime(params.lowFreq, now + params.duration);
+    osc1.type = 'sine';
+    
+    osc2.frequency.setValueAtTime(params.lowFreq * 1.01, now);
+    osc2.frequency.exponentialRampToValueAtTime(params.highFreq * 1.01, now + halfDuration);
+    osc2.frequency.exponentialRampToValueAtTime(params.lowFreq * 1.01, now + params.duration);
+    osc2.type = 'sine';
+    
+    osc3.frequency.setValueAtTime(params.lowFreq * 1.5, now);
+    osc3.frequency.exponentialRampToValueAtTime(params.highFreq * 1.5, now + halfDuration);
+    osc3.frequency.exponentialRampToValueAtTime(params.lowFreq * 1.5, now + params.duration);
+    osc3.type = 'triangle';
+    
+    gainNode.gain.setValueAtTime(0, now);
+    gainNode.gain.linearRampToValueAtTime(params.volume, now + 0.05);
+    gainNode.gain.setValueAtTime(params.volume, now + params.duration - 0.05);
+    gainNode.gain.linearRampToValueAtTime(0, now + params.duration);
+    
+    osc1.start(now);
+    osc2.start(now);
+    osc3.start(now);
+    osc1.stop(now + params.duration);
+    osc2.stop(now + params.duration);
+    osc3.stop(now + params.duration);
+}
+
+function stopAmbulanceSiren() {
+    if (sirenIntervalId) {
+        clearInterval(sirenIntervalId);
+        sirenIntervalId = null;
+    }
+    currentSirenLevel = 0;
+    hideSirenIndicator();
+}
+
+function showSirenIndicator(level) {
+    let indicator = document.getElementById('sirenIndicator');
+    
+    if (!indicator) {
+        indicator = document.createElement('div');
+        indicator.id = 'sirenIndicator';
+        indicator.className = 'siren-indicator';
+        document.body.appendChild(indicator);
+    }
+    
+    const levelColors = ['#F59E0B', '#F59E0B', '#F59E0B', '#EF4444', '#EF4444', '#EF4444', '#DC2626', '#DC2626', '#991B1B', '#7F1D1D'];
+    const intensity = ['LOW', 'LOW', 'LOW', 'MEDIUM', 'MEDIUM', 'MEDIUM', 'HIGH', 'HIGH', 'CRITICAL', 'EMERGENCY'][level - 1];
+    const color = levelColors[Math.min(level - 1, levelColors.length - 1)];
+    
+    indicator.style.background = `linear-gradient(135deg, ${color} 0%, ${color}dd 100%)`;
+    indicator.style.borderColor = color;
+    indicator.innerHTML = `
+        <div class="siren-icon">🚨</div>
+        <div class="siren-text">
+            <div class="siren-title">DROWSINESS ALERT</div>
+            <div class="siren-level">Level ${level}/10 - ${intensity}</div>
+        </div>
+    `;
+    indicator.style.display = 'flex';
+}
+
+function hideSirenIndicator() {
+    const indicator = document.getElementById('sirenIndicator');
+    if (indicator) {
+        indicator.style.display = 'none';
+    }
+}
+</script>
+
+<style>
+.detection-container {
+    max-width: 1600px;
+    margin: 2rem auto;
+    padding: 0 2rem;
+}
+
+.page-title {
+    text-align: center;
+    margin-bottom: 2rem;
+    font-size: 2.5rem;
+}
+
+.detection-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 2rem;
+}
+
+.video-panel, .status-card, .alerts-card, .recommendations-card {
+    padding: 1.5rem;
+}
+
+.video-container {
+    position: relative;
+    background: #000;
+    border-radius: 8px;
+    margin: 1rem 0;
+}
+
+.video-controls {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 1rem;
+}
+
+.btn {
+    padding: 0.75rem 1.5rem;
+    border: none;
+    border-radius: 8px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.3s;
+}
+
+.btn-primary {
+    background: linear-gradient(135deg, #4F46E5 0%, #22D3EE 100%);
+    color: white;
+}
+
+.btn-secondary {
+    background: linear-gradient(135deg, #6B7280 0%, #4B5563 100%);
+    color: white;
+}
+
+.btn-success {
+    background: linear-gradient(135deg, #10B981 0%, #059669 100%);
+    color: white;
+}
+
+.btn-danger {
+    background: linear-gradient(135deg, #EF4444 0%, #DC2626 100%);
+    color: white;
+}
+
+.btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+.status-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+}
+
+.status-indicator {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 1rem;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 8px;
+    margin-bottom: 1rem;
+}
+
+.status-dot {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    animation: pulse 2s infinite;
+}
+
+.status-safe {
+    background: #10B981;
+}
+
+.status-warning {
+    background: #F59E0B;
+}
+
+.status-danger {
+    background: #EF4444;
+}
+
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+}
+
+.status-metrics {
+    display: grid;
+    gap: 0.75rem;
+}
+
+.metric {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.5rem;
+    background: rgba(255, 255, 255, 0.03);
+    border-radius: 6px;
+}
+
+.metric-label {
+    color: #9CA3AF;
+}
+
+.metric-value {
+    font-weight: 600;
+}
+
+.alerts-list, .recommendations-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.alert-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem;
+    border-radius: 8px;
+    border-left: 4px solid;
+}
+
+.alert-success {
+    background: rgba(16, 185, 129, 0.1);
+    border-color: #10B981;
+}
+
+.alert-warning {
+    background: rgba(245, 158, 11, 0.1);
+    border-color: #F59E0B;
+}
+
+.alert-danger {
+    background: rgba(239, 68, 68, 0.1);
+    border-color: #EF4444;
+}
+
+.alert-info {
+    background: rgba(59, 130, 246, 0.1);
+    border-color: #3B82F6;
+}
+
+.alert-icon {
+    font-size: 1.5rem;
+}
+
+.text-muted {
+    color: #9CA3AF;
+}
+
+/* Instructions Overlay */
+.instructions-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(15, 23, 42, 0.95);
+    backdrop-filter: blur(10px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    border-radius: 8px;
+}
+
+.instructions-overlay.hidden {
+    display: none;
+}
+
+.instructions-content {
+    background: linear-gradient(135deg, rgba(79, 70, 229, 0.1) 0%, rgba(34, 211, 238, 0.1) 100%);
+    border: 2px solid #4F46E5;
+    border-radius: 16px;
+    padding: 2rem;
+    max-width: 500px;
+    text-align: center;
+}
+
+.instructions-content h3 {
+    color: #fff;
+    font-size: 1.5rem;
+    margin-bottom: 1.5rem;
+}
+
+.instructions-grid {
+    display: grid;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+.instruction-item {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 1rem;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(79, 70, 229, 0.3);
+    border-radius: 12px;
+    color: #fff;
+    text-align: left;
+}
+
+.instruction-icon {
+    font-size: 2rem;
+}
+
+.close-instructions {
+    background: linear-gradient(135deg, #4F46E5 0%, #22D3EE 100%);
+    color: #fff;
+    border: none;
+    padding: 0.75rem 2rem;
+    border-radius: 12px;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+/* Siren Indicator */
+.siren-indicator {
+    position: fixed;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10000;
+    border: 3px solid #EF4444;
+    border-radius: 16px;
+    padding: 1.5rem 2.5rem;
+    display: none;
+    align-items: center;
+    gap: 1.5rem;
+    box-shadow: 0 10px 50px rgba(239, 68, 68, 0.6);
+    animation: sirenPulse 0.5s ease-in-out infinite;
+}
+
+@keyframes sirenPulse {
+    0%, 100% { 
+        transform: translateX(-50%) scale(1);
+    }
+    50% { 
+        transform: translateX(-50%) scale(1.05);
+    }
+}
+
+.siren-icon {
+    font-size: 3rem;
+    animation: sirenRotate 1s ease-in-out infinite;
+}
+
+@keyframes sirenRotate {
+    0%, 100% { transform: rotate(-10deg); }
+    50% { transform: rotate(10deg); }
+}
+
+.siren-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.siren-title {
+    color: #fff;
+    font-size: 1.5rem;
+    font-weight: 800;
+    text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+}
+
+.siren-level {
+    color: #fff;
+    font-size: 1.1rem;
+    font-weight: 600;
+}
+</style>
+{% endblock %}

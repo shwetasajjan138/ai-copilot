@@ -2,32 +2,41 @@ import cv2
 import numpy as np
 from scipy.spatial import distance
 import mediapipe as mp
-import pyttsx3
 import time
 import threading
+from modules.drowsiness_alert import DrowsinessAlertSystem
 
 class DriverMonitor:
     def __init__(self):
-        # Initialize MediaPipe Face Mesh
+        # Initialize MediaPipe Face Mesh with real-time optimized settings
         self.mp_face_mesh = mp.solutions.face_mesh
         self.face_mesh = self.mp_face_mesh.FaceMesh(
             static_image_mode=False,
-            max_num_faces=1,
-            refine_landmarks=True,
+            max_num_faces=3,  # Detect multiple faces to filter driver
+            refine_landmarks=False,  # Disable for speed
             min_detection_confidence=0.5,
             min_tracking_confidence=0.5
         )
         self.mp_drawing = mp.solutions.drawing_utils
         self.mp_drawing_styles = mp.solutions.drawing_styles
         
-        # Initialize voice alert system
-        try:
-            self.engine = pyttsx3.init()
-            self.engine.setProperty('rate', 180)
-            self.voice_enabled = True
-        except:
-            self.voice_enabled = False
-            print("Voice engine not available")
+        # Initialize MediaPipe Hands for phone detection
+        self.mp_hands = mp.solutions.hands
+        self.hands = self.mp_hands.Hands(
+            static_image_mode=False,
+            max_num_hands=2,
+            min_detection_confidence=0.5,
+            min_tracking_confidence=0.5
+        )
+        
+        # Driver position tracking (center of frame)
+        self.DRIVER_ZONE_X_MIN = 0.25  # Left boundary (25% from left)
+        self.DRIVER_ZONE_X_MAX = 0.75  # Right boundary (75% from left)
+        self.DRIVER_ZONE_Y_MIN = 0.15  # Top boundary (15% from top)
+        self.DRIVER_ZONE_Y_MAX = 0.85  # Bottom boundary (85% from top)
+        
+        # Initialize drowsiness alert system
+        self.alert_system = DrowsinessAlertSystem()
         
         self.last_alert_time = 0
         
@@ -40,133 +49,472 @@ class DriverMonitor:
         
         self.eye_closed_frames = 0
         self.yawn_frames = 0
-        self.EYE_CLOSED_THRESHOLD = 7
-        self.YAWN_THRESHOLD = 15
-        self.EAR_THRESHOLD = 0.25
-        self.MOUTH_AR_THRESHOLD = 0.6
+        self.phone_detected_frames = 0
+        self.head_turned_frames = 0
+        self.blink_counter = 0
+        self.last_blink_time = time.time()
+        self.blink_frequency = 0
+        self.blink_start_time = time.time()
         
+        # Enhanced tracking for accuracy
+        self.ear_values = []
+        self.mar_values = []
+        self.last_ear = 0.3
+        self.last_mar = 0.3
+        self.was_eye_closed = False
+        self.face_detected_frames = 0
+        self.no_face_frames = 0
+        
+        # Camera blocked detection
+        self.NO_FACE_THRESHOLD = 30  # 30 frames (~1 second) without face = blocked
+        self.camera_blocked = False
+        self.last_camera_status = 'active'
+        
+        # Blink detection
+        self.eye_closure_start_frame = 0
+        self.is_blinking = False
+        self.BLINK_DURATION_THRESHOLD = 10  # Max frames for a blink (0.33s at 30fps)
+        
+        # Phone detection
+        self.phone_detected_frames = 0
+        self.PHONE_DETECTION_THRESHOLD = 5  # Frames to confirm phone usage
+        self.last_hand_near_face = False
+        
+        # Thresholds - Optimized for accuracy
+        self.EYE_CLOSED_THRESHOLD = 2
+        self.YAWN_THRESHOLD = 3
+        self.HEAD_TURN_THRESHOLD = 3
+        self.EAR_THRESHOLD = 0.260  # Match alert system
+        self.MOUTH_AR_THRESHOLD = 0.60
+        self.HEAD_YAW_THRESHOLD = 0.20
+        self.HEAD_PITCH_THRESHOLD = 0.15
+        self.BLINK_THRESHOLD = 25
+        
+        # Smoothing window sizes - Balanced for accuracy
+        self.EAR_WINDOW = 3  # Minimal smoothing for responsiveness
+        self.MAR_WINDOW = 5
+        
+    def check_camera_blocked(self, frame):
+        """Check if camera is blocked or obstructed"""
+        if frame is None:
+            return True
+        
+        try:
+            # Check if frame is too dark (blocked)
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            mean_brightness = np.mean(gray)
+            
+            # If brightness is very low, camera might be blocked
+            if mean_brightness < 10:
+                return True
+            
+            # Check if frame has very low variance (uniform/blocked)
+            variance = np.var(gray)
+            if variance < 50:
+                return True
+            
+            return False
+        except:
+            return False
+    
+    def is_driver_face(self, face_landmarks):
+        """Check if detected face is the driver (center of frame)"""
+        if face_landmarks is None:
+            return False
+        
+        try:
+            # Get nose tip position (center of face)
+            nose_tip = face_landmarks.landmark[1]
+            face_x = nose_tip.x
+            face_y = nose_tip.y
+            
+            # Check if face is in driver zone (center of frame)
+            in_x_zone = self.DRIVER_ZONE_X_MIN <= face_x <= self.DRIVER_ZONE_X_MAX
+            in_y_zone = self.DRIVER_ZONE_Y_MIN <= face_y <= self.DRIVER_ZONE_Y_MAX
+            
+            return in_x_zone and in_y_zone
+        except:
+            return False
+    
+    def get_driver_face(self, multi_face_landmarks):
+        """Get the driver's face from multiple detected faces"""
+        if not multi_face_landmarks:
+            return None
+        
+        # If only one face, check if it's in driver zone
+        if len(multi_face_landmarks) == 1:
+            face = multi_face_landmarks[0]
+            return face if self.is_driver_face(face) else None
+        
+        # Multiple faces - find the one closest to center
+        driver_face = None
+        min_distance_from_center = float('inf')
+        
+        for face_landmarks in multi_face_landmarks:
+            if not self.is_driver_face(face_landmarks):
+                continue
+            
+            # Calculate distance from frame center (0.5, 0.5)
+            nose_tip = face_landmarks.landmark[1]
+            distance = np.sqrt((nose_tip.x - 0.5)**2 + (nose_tip.y - 0.5)**2)
+            
+            if distance < min_distance_from_center:
+                min_distance_from_center = distance
+                driver_face = face_landmarks
+        
+        return driver_face
+    
     def calculate_ear(self, eye_landmarks):
         """Calculate Eye Aspect Ratio"""
-        A = distance.euclidean(eye_landmarks[1], eye_landmarks[5])
-        B = distance.euclidean(eye_landmarks[2], eye_landmarks[4])
-        C = distance.euclidean(eye_landmarks[0], eye_landmarks[3])
-        ear = (A + B) / (2.0 * C)
-        return ear
+        try:
+            A = distance.euclidean(eye_landmarks[1], eye_landmarks[5])
+            B = distance.euclidean(eye_landmarks[2], eye_landmarks[4])
+            C = distance.euclidean(eye_landmarks[0], eye_landmarks[3])
+            
+            if C < 0.01:
+                return 0.3
+            
+            ear = (A + B) / (2.0 * C)
+            return max(0.0, min(0.5, ear))
+        except:
+            return 0.3
+    
+    def detect_blink(self, ear):
+        """Detect blink and calculate frequency - distinguishes blinks from drowsiness"""
+        current_time = time.time()
+        
+        if ear < self.EAR_THRESHOLD:
+            if not self.was_eye_closed:
+                # Eye just closed - start tracking
+                self.eye_closure_start_frame = 0
+                self.blink_counter += 1
+                self.was_eye_closed = True
+            else:
+                # Eye still closed - increment duration
+                self.eye_closure_start_frame += 1
+        else:
+            # Eye opened
+            if self.was_eye_closed:
+                # Check if it was a blink (short closure) or drowsiness (long closure)
+                if self.eye_closure_start_frame <= self.BLINK_DURATION_THRESHOLD:
+                    self.is_blinking = True
+                else:
+                    self.is_blinking = False
+            
+            self.was_eye_closed = False
+            self.eye_closure_start_frame = 0
+        
+        # Calculate blink frequency
+        time_elapsed = current_time - self.blink_start_time
+        if time_elapsed >= 60:
+            self.blink_frequency = self.blink_counter
+            self.blink_counter = 0
+            self.blink_start_time = current_time
+        else:
+            if time_elapsed > 0:
+                self.blink_frequency = (self.blink_counter / time_elapsed) * 60
+        
+        return self.blink_frequency, self.is_blinking
+    
+    def detect_phone_usage(self, frame, face_landmarks):
+        """Detect phone usage by checking hand near face"""
+        if frame is None or face_landmarks is None:
+            return False
+        
+        try:
+            # Convert to RGB for MediaPipe Hands
+            frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            hand_results = self.hands.process(frame_rgb)
+            
+            if not hand_results.multi_hand_landmarks:
+                return False
+            
+            h, w, _ = frame.shape
+            
+            # Get face center position
+            nose_tip = face_landmarks.landmark[1]
+            face_center_x = nose_tip.x * w
+            face_center_y = nose_tip.y * h
+            
+            # Check if any hand is near face
+            for hand_landmarks in hand_results.multi_hand_landmarks:
+                # Get wrist position (base of hand)
+                wrist = hand_landmarks.landmark[0]
+                hand_x = wrist.x * w
+                hand_y = wrist.y * h
+                
+                # Calculate distance from hand to face
+                distance = np.sqrt((hand_x - face_center_x)**2 + (hand_y - face_center_y)**2)
+                
+                # Check if hand is near face (within 150 pixels)
+                # and hand is in upper portion of frame (likely holding phone)
+                if distance < 150 and hand_y < h * 0.7:
+                    # Check hand orientation - phone holding typically has specific finger positions
+                    thumb_tip = hand_landmarks.landmark[4]
+                    index_tip = hand_landmarks.landmark[8]
+                    pinky_tip = hand_landmarks.landmark[20]
+                    
+                    # Calculate hand span
+                    thumb_x, thumb_y = thumb_tip.x * w, thumb_tip.y * h
+                    pinky_x, pinky_y = pinky_tip.x * w, pinky_tip.y * h
+                    hand_span = np.sqrt((thumb_x - pinky_x)**2 + (thumb_y - pinky_y)**2)
+                    
+                    # Phone holding typically has moderate hand span (not fully open/closed)
+                    if 80 < hand_span < 200:
+                        return True
+            
+            return False
+            
+        except Exception as e:
+            return False
+    
+    def detect_head_direction(self, face_landmarks):
+        """Detect head direction"""
+        if face_landmarks is None:
+            return 'forward', 0, 0
+        
+        try:
+            nose_tip = face_landmarks.landmark[1]
+            nose_bridge = face_landmarks.landmark[6]
+            left_eye_outer = face_landmarks.landmark[33]
+            right_eye_outer = face_landmarks.landmark[263]
+            chin = face_landmarks.landmark[152]
+            
+            face_width = abs(right_eye_outer.x - left_eye_outer.x)
+            eye_center_x = (left_eye_outer.x + right_eye_outer.x) / 2
+            eye_center_y = (left_eye_outer.y + right_eye_outer.y) / 2
+            
+            yaw_offset = (nose_tip.x - eye_center_x) / face_width if face_width > 0 else 0
+            
+            face_height = abs(chin.y - nose_bridge.y)
+            pitch_offset = (nose_tip.y - eye_center_y) / face_height if face_height > 0 else 0
+            
+            direction = 'forward'
+            
+            if yaw_offset > self.HEAD_YAW_THRESHOLD:
+                direction = 'right'
+            elif yaw_offset < -self.HEAD_YAW_THRESHOLD:
+                direction = 'left'
+            elif pitch_offset > self.HEAD_PITCH_THRESHOLD:
+                direction = 'down'
+            elif pitch_offset < -self.HEAD_PITCH_THRESHOLD:
+                direction = 'up'
+            
+            return direction, yaw_offset, pitch_offset
+        except:
+            return 'forward', 0, 0
     
     def calculate_mouth_ar(self, mouth_landmarks):
         """Calculate Mouth Aspect Ratio"""
-        A = distance.euclidean(mouth_landmarks[1], mouth_landmarks[5])
-        B = distance.euclidean(mouth_landmarks[2], mouth_landmarks[4])
-        C = distance.euclidean(mouth_landmarks[0], mouth_landmarks[3])
-        mar = (A + B) / (2.0 * C)
-        return mar
+        try:
+            A = distance.euclidean(mouth_landmarks[1], mouth_landmarks[5])
+            B = distance.euclidean(mouth_landmarks[2], mouth_landmarks[4])
+            C = distance.euclidean(mouth_landmarks[0], mouth_landmarks[3])
+            
+            if C < 0.01:
+                return 0.3
+            
+            mar = (A + B) / (2.0 * C)
+            return max(0.0, min(1.5, mar))
+        except:
+            return 0.3
     
     def detect_fatigue(self, frame):
-        """Detect driver fatigue from webcam frame using MediaPipe"""
+        """Detect driver fatigue from webcam frame"""
         if frame is None:
             return self._simulate_fatigue()
         
-        frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        results = self.face_mesh.process(frame_rgb)
-        
-        fatigue_detected = False
-        yawn_detected = False
-        eyes_closed = False
-        
-        if results.multi_face_landmarks:
-            for face_landmarks in results.multi_face_landmarks:
-                # Draw face mesh
-                self.mp_drawing.draw_landmarks(
-                    image=frame,
-                    landmark_list=face_landmarks,
-                    connections=self.mp_face_mesh.FACEMESH_CONTOURS,
-                    landmark_drawing_spec=None,
-                    connection_drawing_spec=self.mp_drawing_styles.get_default_face_mesh_contours_style()
-                )
-                
-                # Get frame dimensions
-                h, w, _ = frame.shape
-                
-                # Extract eye landmarks
-                left_eye = [(face_landmarks.landmark[i].x * w, face_landmarks.landmark[i].y * h) for i in self.LEFT_EYE]
-                right_eye = [(face_landmarks.landmark[i].x * w, face_landmarks.landmark[i].y * h) for i in self.RIGHT_EYE]
-                
-                # Calculate EAR for both eyes
-                left_ear = self.calculate_ear(left_eye)
-                right_ear = self.calculate_ear(right_eye)
-                avg_ear = (left_ear + right_ear) / 2.0
-                
-                # Eye closure detection
-                if avg_ear < self.EAR_THRESHOLD:
-                    self.eye_closed_frames += 1
-                else:
-                    self.eye_closed_frames = 0
-                
-                if self.eye_closed_frames > self.EYE_CLOSED_THRESHOLD:
-                    eyes_closed = True
-                    fatigue_detected = True
-                    cv2.putText(frame, "EYES CLOSED!", (50, 50), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
-                
-                # Extract mouth landmarks
-                mouth = [(face_landmarks.landmark[i].x * w, face_landmarks.landmark[i].y * h) for i in self.MOUTH]
-                
-                # Calculate Mouth Aspect Ratio
-                mouth_ar = self.calculate_mouth_ar(mouth)
-                
-                # Yawn detection
-                if mouth_ar > self.MOUTH_AR_THRESHOLD:
-                    self.yawn_frames += 1
-                else:
-                    self.yawn_frames = max(0, self.yawn_frames - 1)
-                
-                if self.yawn_frames > self.YAWN_THRESHOLD:
-                    yawn_detected = True
-                    fatigue_detected = True
-                    cv2.putText(frame, "YAWNING!", (50, 100), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
-                
-                # Display drowsiness warning and trigger voice alert
-                if fatigue_detected:
-                    cv2.putText(frame, "DRIVER DROWSY!", (30, 50), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 3)
-                    
-                    # Voice alert with cooldown
-                    if self.voice_enabled and time.time() - self.last_alert_time > 5:
-                        threading.Thread(target=self._voice_alert, daemon=True).start()
-                        self.last_alert_time = time.time()
-                
-                # Display EAR and MAR for debugging
-                cv2.putText(frame, f"EAR: {avg_ear:.2f}", (400, 50), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
-                cv2.putText(frame, f"MAR: {mouth_ar:.2f}", (400, 80), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
-        
-        return {
-            'fatigue_detected': fatigue_detected,
-            'eyes_closed': eyes_closed,
-            'yawn_detected': yawn_detected,
-            'alertness_score': self._calculate_alertness()
-        }
-    
-    def _calculate_alertness(self):
-        """Calculate alertness score (0-100)"""
-        eye_penalty = min(self.eye_closed_frames * 2, 50)
-        yawn_penalty = min(self.yawn_frames * 1.5, 50)
-        return max(0, 100 - eye_penalty - yawn_penalty)
-    
-    def _voice_alert(self):
-        """Trigger voice alert in separate thread"""
         try:
-            self.engine.say("Warning! Driver drowsiness detected. Please stay alert.")
-            self.engine.runAndWait()
-        except:
-            pass
+            # Convert to RGB for MediaPipe
+            frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            results = self.face_mesh.process(frame_rgb)
+            
+            # Check if camera is blocked
+            camera_blocked = self.check_camera_blocked(frame)
+            
+            fatigue_detected = False
+            yawn_detected = False
+            eyes_closed = False
+            phone_detected = False
+            head_direction = 'forward'
+            blink_freq = self.blink_frequency
+            
+            if results.multi_face_landmarks:
+                self.face_detected_frames += 1
+                self.no_face_frames = 0
+                
+                # Get only the driver's face (ignore passengers)
+                driver_face = self.get_driver_face(results.multi_face_landmarks)
+                
+                if driver_face is None:
+                    # No driver face detected in center zone
+                    self.no_face_frames += 1
+                    self.face_detected_frames = max(0, self.face_detected_frames - 1)
+                else:
+                    face_landmarks = driver_face
+                    # Face mesh drawing removed - clean video feed
+                    
+                    h, w, _ = frame.shape
+                    
+                    # Extract eye landmarks
+                    left_eye = [(face_landmarks.landmark[i].x * w, face_landmarks.landmark[i].y * h) for i in self.LEFT_EYE]
+                    right_eye = [(face_landmarks.landmark[i].x * w, face_landmarks.landmark[i].y * h) for i in self.RIGHT_EYE]
+                    
+                    # Calculate EAR with improved accuracy
+                    left_ear = self.calculate_ear(left_eye)
+                    right_ear = self.calculate_ear(right_eye)
+                    avg_ear = (left_ear + right_ear) / 2.0
+                    
+                    # Minimal smoothing for real-time accuracy
+                    self.ear_values.append(avg_ear)
+                    if len(self.ear_values) > self.EAR_WINDOW:
+                        self.ear_values.pop(0)
+                    
+                    # Use minimal smoothing (last 3 frames)
+                    if len(self.ear_values) >= 3:
+                        smoothed_ear = sum(self.ear_values[-3:]) / 3
+                    else:
+                        smoothed_ear = avg_ear
+                    
+                    self.last_ear = smoothed_ear
+                    
+                    # Detect blinks and distinguish from drowsiness
+                    blink_freq, is_blinking = self.detect_blink(avg_ear)
+                    
+                    # Eye closure detection - Accurate (ignore blinks)
+                    if smoothed_ear < self.EAR_THRESHOLD:
+                        # Only count as drowsiness if closure duration exceeds blink threshold
+                        if self.eye_closure_start_frame > self.BLINK_DURATION_THRESHOLD:
+                            self.eye_closed_frames += 1
+                        else:
+                            # It's just a blink, don't count as drowsiness
+                            self.eye_closed_frames = 0
+                    else:
+                        self.eye_closed_frames = 0  # Reset immediately for accuracy
+                    
+                    eyes_closed = self.eye_closed_frames >= self.EYE_CLOSED_THRESHOLD
+                    
+                    if eyes_closed:
+                        fatigue_detected = True
+                    
+                    # Extract mouth landmarks
+                    mouth = [(face_landmarks.landmark[i].x * w, face_landmarks.landmark[i].y * h) for i in self.MOUTH]
+                    mouth_ar = self.calculate_mouth_ar(mouth)
+                    
+                    # Smooth MAR
+                    self.mar_values.append(mouth_ar)
+                    if len(self.mar_values) > self.MAR_WINDOW:
+                        self.mar_values.pop(0)
+                    
+                    if len(self.mar_values) >= 5:
+                        smoothed_mar = sum(self.mar_values[-5:]) / 5
+                    else:
+                        smoothed_mar = mouth_ar
+                    
+                    self.last_mar = smoothed_mar
+                    
+                    # Yawn detection - Accurate
+                    if smoothed_mar > self.MOUTH_AR_THRESHOLD:
+                        self.yawn_frames += 1
+                    else:
+                        self.yawn_frames = 0  # Reset immediately
+                    
+                    yawn_detected = self.yawn_frames >= self.YAWN_THRESHOLD
+                    
+                    if yawn_detected:
+                        fatigue_detected = True
+                    
+                    # Head direction
+                    head_direction, yaw, pitch = self.detect_head_direction(face_landmarks)
+                    head_turned = head_direction != 'forward'
+                    
+                    if head_turned:
+                        self.head_turned_frames += 1
+                    else:
+                        self.head_turned_frames = 0  # Reset immediately
+                    
+                    # Phone detection
+                    phone_detected = self.detect_phone_usage(frame, face_landmarks)
+                    
+                    if phone_detected:
+                        self.phone_detected_frames += 1
+                        fatigue_detected = True  # Phone usage is a distraction
+                    else:
+                        self.phone_detected_frames = 0
+            else:
+                # No driver face detected in center zone
+                self.no_face_frames += 1
+                self.face_detected_frames = max(0, self.face_detected_frames - 1)
+            
+            # Check if camera is blocked (no face for extended period)
+            if self.no_face_frames >= self.NO_FACE_THRESHOLD or camera_blocked:
+                self.camera_blocked = True
+                self.last_camera_status = 'blocked'
+                print(f">>> CAMERA BLOCKED: no_face_frames={self.no_face_frames}, camera_blocked={camera_blocked}")
+            else:
+                self.camera_blocked = False
+                self.last_camera_status = 'active'
+            
+            # Prepare result
+            fatigue_result = {
+                'fatigue_detected': fatigue_detected,
+                'eyes_closed': eyes_closed,
+                'yawn_detected': yawn_detected,
+                'phone_detected': self.phone_detected_frames >= self.PHONE_DETECTION_THRESHOLD,
+                'head_turned': self.head_turned_frames > self.HEAD_TURN_THRESHOLD,
+                'head_direction': head_direction,
+                'alertness_score': self._calculate_alertness(self.phone_detected_frames >= self.PHONE_DETECTION_THRESHOLD, self.head_turned_frames > self.HEAD_TURN_THRESHOLD),
+                'ear': self.last_ear,
+                'mar': self.last_mar,
+                'blink_frequency': blink_freq,
+                'camera_blocked': self.camera_blocked,
+                'camera_status': self.last_camera_status,
+                'no_face_frames': self.no_face_frames
+            }
+            
+            # Check alerts
+            alert_info = self.alert_system.check_and_alert(fatigue_result)
+            fatigue_result['alert_info'] = alert_info
+            
+            return fatigue_result
+            
+        except Exception as e:
+            print(f"Detection error: {e}")
+            return self._simulate_fatigue()
+    
+    def _calculate_alertness(self, phone_detected=False, head_turned=False):
+        """Calculate accurate alertness score based on EAR"""
+        # Primary factor: EAR value
+        ear_score = min(100, (self.last_ear / 0.30) * 100)  # 0.30 = fully alert
+        
+        # Penalties
+        eye_penalty = min(self.eye_closed_frames * 5, 50)
+        yawn_penalty = min(self.yawn_frames * 3, 30)
+        head_penalty = 15 if head_turned else 0
+        phone_penalty = 40 if phone_detected else 0  # Heavy penalty for phone usage
+        
+        # Calculate final score
+        alertness = max(0, min(100, ear_score - eye_penalty - yawn_penalty - head_penalty - phone_penalty))
+        return int(alertness)
     
     def _simulate_fatigue(self):
-        """Simulate fatigue detection when no camera available"""
+        """Simulate when no camera"""
         import random
-        fatigue = random.random() < 0.15
         return {
-            'fatigue_detected': fatigue,
-            'eyes_closed': fatigue and random.random() < 0.6,
-            'yawn_detected': fatigue and random.random() < 0.4,
-            'alertness_score': random.uniform(60, 100) if not fatigue else random.uniform(20, 60)
+            'fatigue_detected': False,
+            'eyes_closed': False,
+            'yawn_detected': False,
+            'phone_detected': False,
+            'head_turned': False,
+            'head_direction': 'forward',
+            'alertness_score': 90,
+            'ear': 0.3,
+            'mar': 0.4,
+            'blink_frequency': 15,
+            'camera_blocked': False,
+            'camera_status': 'simulated',
+            'no_face_frames': 0,
+            'alert_info': {'level': 0, 'alert_triggered': False, 'siren_triggered': False, 'consecutive_frames': 0, 'avg_drowsiness': 0}
         }
     
     def get_frame(self, cap):

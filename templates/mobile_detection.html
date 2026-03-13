@@ -1,0 +1,533 @@
+{% extends "base.html" %}
+
+{% block title %}Mobile Detection{% endblock %}
+
+{% block content %}
+<div class="mobile-detection-container">
+    <h1 class="page-title">📱 Mobile Driver Monitoring</h1>
+    
+    <div class="mobile-detection-layout">
+        <!-- Camera Section -->
+        <div class="camera-section glass-card">
+            <h2>Live Camera</h2>
+            <div class="camera-container">
+                <video id="cameraVideo" autoplay playsinline></video>
+                <canvas id="overlayCanvas"></canvas>
+            </div>
+            <div class="camera-controls">
+                <button class="btn btn-primary" id="startCameraBtn">
+                    📷 Start Camera
+                </button>
+                <button class="btn btn-danger hidden" id="stopCameraBtn">
+                    ⏹️ Stop Camera
+                </button>
+                <button class="btn btn-secondary" id="switchCameraBtn">
+                    🔄 Switch Camera
+                </button>
+            </div>
+        </div>
+
+        <!-- Status Section -->
+        <div class="status-section glass-card">
+            <h3>Driver Status</h3>
+            <div class="status-indicator" id="driverStatus">
+                <div class="status-dot status-safe"></div>
+                <span>Ready</span>
+            </div>
+            
+            <div class="status-metrics">
+                <div class="metric">
+                    <span class="metric-label">Alertness</span>
+                    <span class="metric-value" id="alertness">--</span>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">Eye Status</span>
+                    <span class="metric-value" id="eyeStatus">--</span>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">Fatigue Level</span>
+                    <span class="metric-value" id="fatigueLevel">None</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Alerts Section -->
+        <div class="alerts-section glass-card">
+            <h3>Active Alerts</h3>
+            <div id="alertsList" class="alerts-list">
+                <div class="alert-item alert-info">
+                    <span class="alert-icon">ℹ️</span>
+                    <span>Tap "Start Camera" to begin monitoring</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.mobile-detection-container {
+    max-width: 100%;
+    margin: 1rem auto;
+    padding: 0 1rem;
+}
+
+.page-title {
+    text-align: center;
+    margin-bottom: 1.5rem;
+    font-size: 1.8rem;
+}
+
+.mobile-detection-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.camera-section, .status-section, .alerts-section {
+    padding: 1rem;
+}
+
+.camera-container {
+    position: relative;
+    width: 100%;
+    background: #000;
+    border-radius: 8px;
+    overflow: hidden;
+    margin: 1rem 0;
+}
+
+#cameraVideo {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
+#overlayCanvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+.camera-controls {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.camera-controls .btn {
+    flex: 1;
+    min-width: 120px;
+}
+
+.hidden {
+    display: none !important;
+}
+
+.status-indicator {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 1rem;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 8px;
+    margin-bottom: 1rem;
+}
+
+.status-dot {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    animation: pulse 2s infinite;
+}
+
+.status-safe {
+    background: #10B981;
+}
+
+.status-warning {
+    background: #F59E0B;
+}
+
+.status-danger {
+    background: #EF4444;
+}
+
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+}
+
+.status-metrics {
+    display: grid;
+    gap: 0.75rem;
+}
+
+.metric {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.5rem;
+    background: rgba(255, 255, 255, 0.03);
+    border-radius: 6px;
+}
+
+.metric-label {
+    color: #9CA3AF;
+}
+
+.metric-value {
+    font-weight: 600;
+}
+
+.alerts-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.alert-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem;
+    border-radius: 8px;
+    border-left: 4px solid;
+}
+
+.alert-success {
+    background: rgba(16, 185, 129, 0.1);
+    border-color: #10B981;
+}
+
+.alert-warning {
+    background: rgba(245, 158, 11, 0.1);
+    border-color: #F59E0B;
+}
+
+.alert-danger {
+    background: rgba(239, 68, 68, 0.1);
+    border-color: #EF4444;
+}
+
+.alert-info {
+    background: rgba(59, 130, 246, 0.1);
+    border-color: #3B82F6;
+}
+
+.alert-icon {
+    font-size: 1.5rem;
+}
+
+/* Mobile optimizations */
+@media (max-width: 768px) {
+    .page-title {
+        font-size: 1.5rem;
+    }
+    
+    .camera-controls .btn {
+        font-size: 0.9rem;
+        padding: 0.6rem 1rem;
+    }
+}
+</style>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<script>
+(function() {
+    'use strict';
+    
+    let videoStream = null;
+    let faceMesh = null;
+    let camera = null;
+    let currentFacingMode = 'user'; // 'user' = front camera, 'environment' = back camera
+    let isProcessing = false;
+    let frameCount = 0;
+    let eyeClosedFrames = 0;
+    let yawnFrames = 0;
+    
+    const video = document.getElementById('cameraVideo');
+    const canvas = document.getElementById('overlayCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // MediaPipe Face Mesh setup
+    function initFaceMesh() {
+        faceMesh = new FaceMesh({
+            locateFile: (file) => {
+                return `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`;
+            }
+        });
+        
+        faceMesh.setOptions({
+            maxNumFaces: 1,
+            refineLandmarks: false,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+        });
+        
+        faceMesh.onResults(onFaceMeshResults);
+    }
+    
+    // Start camera
+    async function startCamera() {
+        try {
+            const constraints = {
+                video: {
+                    facingMode: currentFacingMode,
+                    width: { ideal: 1280 },
+                    height: { ideal: 720 }
+                },
+                audio: false
+            };
+            
+            videoStream = await navigator.mediaDevices.getUserMedia(constraints);
+            video.srcObject = videoStream;
+            
+            video.onloadedmetadata = () => {
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                
+                // Initialize MediaPipe
+                if (!faceMesh) {
+                    initFaceMesh();
+                }
+                
+                // Start processing
+                processFrame();
+            };
+            
+            document.getElementById('startCameraBtn').classList.add('hidden');
+            document.getElementById('stopCameraBtn').classList.remove('hidden');
+            
+            updateStatus('safe', 'Monitoring Active');
+            addAlert('✓', 'Camera started successfully', 'alert-success');
+            
+        } catch (error) {
+            console.error('Camera error:', error);
+            addAlert('❌', 'Camera access denied. Please allow camera permission.', 'alert-danger');
+        }
+    }
+    
+    // Stop camera
+    function stopCamera() {
+        if (videoStream) {
+            videoStream.getTracks().forEach(track => track.stop());
+            videoStream = null;
+        }
+        
+        video.srcObject = null;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        document.getElementById('startCameraBtn').classList.remove('hidden');
+        document.getElementById('stopCameraBtn').classList.add('hidden');
+        
+        updateStatus('safe', 'Ready');
+        addAlert('ℹ️', 'Camera stopped', 'alert-info');
+    }
+    
+    // Switch camera (front/back)
+    async function switchCamera() {
+        currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
+        
+        if (videoStream) {
+            stopCamera();
+            await new Promise(resolve => setTimeout(resolve, 500));
+            startCamera();
+        }
+    }
+    
+    // Process each frame
+    async function processFrame() {
+        if (!videoStream) return;
+        
+        if (video.readyState === video.HAVE_ENOUGH_DATA && !isProcessing) {
+            isProcessing = true;
+            
+            try {
+                await faceMesh.send({ image: video });
+            } catch (error) {
+                console.error('Processing error:', error);
+            }
+            
+            isProcessing = false;
+        }
+        
+        requestAnimationFrame(processFrame);
+    }
+    
+    // Handle face mesh results
+    function onFaceMeshResults(results) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
+            const landmarks = results.multiFaceLandmarks[0];
+            
+            // Calculate EAR (Eye Aspect Ratio)
+            const leftEye = [362, 385, 387, 263, 373, 380];
+            const rightEye = [33, 160, 158, 133, 153, 144];
+            
+            const leftEAR = calculateEAR(landmarks, leftEye);
+            const rightEAR = calculateEAR(landmarks, rightEye);
+            const avgEAR = (leftEAR + rightEAR) / 2;
+            
+            // Calculate MAR (Mouth Aspect Ratio)
+            const mouth = [61, 291, 0, 17, 269, 405];
+            const mar = calculateMAR(landmarks, mouth);
+            
+            // Detect drowsiness
+            const EAR_THRESHOLD = 0.25;
+            const MAR_THRESHOLD = 0.6;
+            
+            if (avgEAR < EAR_THRESHOLD) {
+                eyeClosedFrames++;
+            } else {
+                eyeClosedFrames = 0;
+            }
+            
+            if (mar > MAR_THRESHOLD) {
+                yawnFrames++;
+            } else {
+                yawnFrames = 0;
+            }
+            
+            // Update UI
+            const eyesClosed = eyeClosedFrames > 3;
+            const yawning = yawnFrames > 5;
+            const drowsy = eyesClosed || yawning;
+            
+            const alertness = Math.max(0, 100 - (eyeClosedFrames * 5) - (yawnFrames * 3));
+            
+            document.getElementById('alertness').textContent = alertness + '%';
+            document.getElementById('alertness').style.color = alertness > 75 ? '#10B981' : alertness > 50 ? '#F59E0B' : '#EF4444';
+            
+            document.getElementById('eyeStatus').textContent = eyesClosed ? 'Closed' : 'Open';
+            document.getElementById('eyeStatus').style.color = eyesClosed ? '#EF4444' : '#10B981';
+            
+            document.getElementById('fatigueLevel').textContent = drowsy ? 'High' : alertness < 70 ? 'Moderate' : 'None';
+            document.getElementById('fatigueLevel').style.color = drowsy ? '#EF4444' : alertness < 70 ? '#F59E0B' : '#10B981';
+            
+            // Update status
+            if (drowsy) {
+                updateStatus('danger', 'Drowsy - Pull Over!');
+                if (eyesClosed) {
+                    addAlert('👁️', 'Eyes closed detected!', 'alert-danger');
+                }
+                if (yawning) {
+                    addAlert('🥱', 'Yawning detected!', 'alert-warning');
+                }
+            } else if (alertness < 70) {
+                updateStatus('warning', 'Tired');
+            } else {
+                updateStatus('safe', 'Alert');
+            }
+            
+            // Draw face mesh (optional)
+            drawFaceMesh(landmarks);
+            
+        } else {
+            // No face detected
+            document.getElementById('alertness').textContent = '--';
+            document.getElementById('eyeStatus').textContent = '--';
+            updateStatus('warning', 'No Face Detected');
+        }
+        
+        frameCount++;
+    }
+    
+    // Calculate Eye Aspect Ratio
+    function calculateEAR(landmarks, eyeIndices) {
+        const eye = eyeIndices.map(i => landmarks[i]);
+        
+        const A = distance(eye[1], eye[5]);
+        const B = distance(eye[2], eye[4]);
+        const C = distance(eye[0], eye[3]);
+        
+        return (A + B) / (2.0 * C);
+    }
+    
+    // Calculate Mouth Aspect Ratio
+    function calculateMAR(landmarks, mouthIndices) {
+        const mouth = mouthIndices.map(i => landmarks[i]);
+        
+        const A = distance(mouth[1], mouth[5]);
+        const B = distance(mouth[2], mouth[4]);
+        const C = distance(mouth[0], mouth[3]);
+        
+        return (A + B) / (2.0 * C);
+    }
+    
+    // Calculate distance between two points
+    function distance(p1, p2) {
+        return Math.sqrt(Math.pow(p1.x - p2.x, 2) + Math.pow(p1.y - p2.y, 2));
+    }
+    
+    // Draw face mesh on canvas
+    function drawFaceMesh(landmarks) {
+        ctx.strokeStyle = '#4F46E5';
+        ctx.lineWidth = 1;
+        
+        // Draw key points
+        landmarks.forEach(landmark => {
+            const x = landmark.x * canvas.width;
+            const y = landmark.y * canvas.height;
+            
+            ctx.beginPath();
+            ctx.arc(x, y, 1, 0, 2 * Math.PI);
+            ctx.fillStyle = '#22D3EE';
+            ctx.fill();
+        });
+    }
+    
+    // Update status indicator
+    function updateStatus(level, text) {
+        const statusDiv = document.getElementById('driverStatus');
+        const dot = statusDiv.querySelector('.status-dot');
+        const statusText = statusDiv.querySelector('span');
+        
+        dot.className = 'status-dot status-' + level;
+        statusText.textContent = text;
+        statusText.style.color = level === 'safe' ? '#10B981' : level === 'warning' ? '#F59E0B' : '#EF4444';
+    }
+    
+    // Add alert
+    let lastAlertTime = {};
+    function addAlert(icon, text, className) {
+        const now = Date.now();
+        const key = text;
+        
+        // Throttle alerts (max once per 3 seconds)
+        if (lastAlertTime[key] && now - lastAlertTime[key] < 3000) {
+            return;
+        }
+        lastAlertTime[key] = now;
+        
+        const alertsList = document.getElementById('alertsList');
+        
+        // Remove old alerts (keep max 5)
+        while (alertsList.children.length >= 5) {
+            alertsList.removeChild(alertsList.firstChild);
+        }
+        
+        const alert = document.createElement('div');
+        alert.className = 'alert-item ' + className;
+        alert.innerHTML = '<span class="alert-icon">' + icon + '</span><span>' + text + '</span>';
+        alertsList.appendChild(alert);
+    }
+    
+    // Event listeners
+    document.addEventListener('DOMContentLoaded', function() {
+        document.getElementById('startCameraBtn').addEventListener('click', startCamera);
+        document.getElementById('stopCameraBtn').addEventListener('click', stopCamera);
+        document.getElementById('switchCameraBtn').addEventListener('click', switchCamera);
+    });
+    
+    // Cleanup on page unload
+    window.addEventListener('beforeunload', function() {
+        stopCamera();
+    });
+})();
+</script>
+{% endblock %}

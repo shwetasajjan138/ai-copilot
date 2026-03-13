@@ -1,6 +1,7 @@
-// Three.js 3D Autopilot Visualization
-let scene, camera, renderer, car, road, lanes = [], vehicles = [], pedestrians = [], trafficLights = [];
-let animationId;
+// Three.js Autopilot Visualization
+let scene, camera, renderer, car, road, lanes = [];
+let vehicles = [], pedestrians = [], trafficLights = [];
+let roadOffset = 0;
 let currentRiskLevel = 0;
 
 function initAutopilot() {
@@ -9,21 +10,21 @@ function initAutopilot() {
 
     // Scene setup
     scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0a0a0a);
-    scene.fog = new THREE.Fog(0x0a0a0a, 50, 200);
+    scene.background = new THREE.Color(0x0a0a1a);
+    scene.fog = new THREE.Fog(0x0a0a1a, 50, 150);
 
     // Camera
     camera = new THREE.PerspectiveCamera(75, container.clientWidth / container.clientHeight, 0.1, 1000);
     camera.position.set(0, 8, 15);
-    camera.lookAt(0, 0, -10);
+    camera.lookAt(0, 0, 0);
 
     // Renderer
-    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(container.clientWidth, container.clientHeight);
     container.appendChild(renderer.domElement);
 
     // Lights
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
     scene.add(ambientLight);
 
     const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
@@ -32,35 +33,58 @@ function initAutopilot() {
 
     // Create road
     createRoad();
-    
+
     // Create main car
     createCar();
-    
-    // Create lane markers
-    createLanes();
+
+    // Create environment
+    createEnvironment();
+
+    // Animation loop
+    animate();
 
     // Handle window resize
     window.addEventListener('resize', onWindowResize);
-
-    // Start animation
-    animate();
 }
 
 function createRoad() {
+    // Road surface
     const roadGeometry = new THREE.PlaneGeometry(20, 200);
     const roadMaterial = new THREE.MeshStandardMaterial({ 
-        color: 0x1a1a1a,
+        color: 0x1a1a2e,
         roughness: 0.8
     });
     road = new THREE.Mesh(roadGeometry, roadMaterial);
     road.rotation.x = -Math.PI / 2;
     road.position.z = -50;
     scene.add(road);
+
+    // Road lanes
+    for (let i = 0; i < 20; i++) {
+        const laneGeometry = new THREE.BoxGeometry(0.3, 0.1, 4);
+        const laneMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const lane = new THREE.Mesh(laneGeometry, laneMaterial);
+        lane.position.set(0, 0.05, -10 * i);
+        lanes.push(lane);
+        scene.add(lane);
+    }
+
+    // Road edges
+    const edgeGeometry = new THREE.BoxGeometry(0.5, 0.2, 200);
+    const edgeMaterial = new THREE.MeshBasicMaterial({ color: 0xffff00 });
+    
+    const leftEdge = new THREE.Mesh(edgeGeometry, edgeMaterial);
+    leftEdge.position.set(-10, 0.1, -50);
+    scene.add(leftEdge);
+
+    const rightEdge = new THREE.Mesh(edgeGeometry, edgeMaterial);
+    rightEdge.position.set(10, 0.1, -50);
+    scene.add(rightEdge);
 }
 
 function createCar() {
     const carGroup = new THREE.Group();
-    
+
     // Car body
     const bodyGeometry = new THREE.BoxGeometry(2, 1, 4);
     const bodyMaterial = new THREE.MeshStandardMaterial({ 
@@ -72,22 +96,23 @@ function createCar() {
     body.position.y = 0.5;
     carGroup.add(body);
 
-    // Car top
-    const topGeometry = new THREE.BoxGeometry(1.6, 0.8, 2.5);
-    const top = new THREE.Mesh(topGeometry, bodyMaterial);
-    top.position.y = 1.4;
-    top.position.z = -0.3;
-    carGroup.add(top);
+    // Car roof
+    const roofGeometry = new THREE.BoxGeometry(1.8, 0.8, 2.5);
+    const roof = new THREE.Mesh(roofGeometry, bodyMaterial);
+    roof.position.set(0, 1.4, -0.3);
+    carGroup.add(roof);
 
     // Wheels
     const wheelGeometry = new THREE.CylinderGeometry(0.4, 0.4, 0.3, 16);
-    const wheelMaterial = new THREE.MeshStandardMaterial({ color: 0x222222 });
+    const wheelMaterial = new THREE.MeshStandardMaterial({ color: 0x1a1a1a });
     
     const wheelPositions = [
-        [-1.2, 0.4, 1.2], [1.2, 0.4, 1.2],
-        [-1.2, 0.4, -1.2], [1.2, 0.4, -1.2]
+        [-1.2, 0.4, 1.5],
+        [1.2, 0.4, 1.5],
+        [-1.2, 0.4, -1.5],
+        [1.2, 0.4, -1.5]
     ];
-    
+
     wheelPositions.forEach(pos => {
         const wheel = new THREE.Mesh(wheelGeometry, wheelMaterial);
         wheel.rotation.z = Math.PI / 2;
@@ -95,12 +120,12 @@ function createCar() {
         carGroup.add(wheel);
     });
 
-    // Glow effect
+    // Glow effect (risk indicator)
     const glowGeometry = new THREE.BoxGeometry(2.5, 1.5, 4.5);
     const glowMaterial = new THREE.MeshBasicMaterial({ 
         color: 0x10B981,
         transparent: true,
-        opacity: 0.2
+        opacity: 0.3
     });
     const glow = new THREE.Mesh(glowGeometry, glowMaterial);
     glow.position.y = 0.5;
@@ -112,159 +137,232 @@ function createCar() {
     scene.add(car);
 }
 
-function createLanes() {
-    for (let i = 0; i < 40; i++) {
-        const laneGeometry = new THREE.BoxGeometry(0.3, 0.05, 3);
-        const laneMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
-        const lane = new THREE.Mesh(laneGeometry, laneMaterial);
-        lane.position.set(0, 0.02, -i * 10);
-        lanes.push(lane);
-        scene.add(lane);
-    }
+function createEnvironment() {
+    // Create initial vehicles
+    updateEnvironment();
 }
 
-function createVehicle(x, z, color = 0x22D3EE) {
-    const vehicleGroup = new THREE.Group();
+function updateEnvironment() {
+    // Clear existing objects
+    vehicles.forEach(v => scene.remove(v));
+    pedestrians.forEach(p => scene.remove(p));
+    trafficLights.forEach(t => scene.remove(t));
     
-    const bodyGeometry = new THREE.BoxGeometry(1.8, 0.8, 3.5);
-    const bodyMaterial = new THREE.MeshStandardMaterial({ color });
-    const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
+    vehicles = [];
+    pedestrians = [];
+    trafficLights = [];
+
+    // Fetch environment data
+    fetch('/api/environment')
+        .then(res => res.json())
+        .then(data => {
+            // Create vehicles
+            data.vehicles.forEach(vData => {
+                const vehicle = createVehicle(vData);
+                vehicles.push(vehicle);
+                scene.add(vehicle);
+            });
+
+            // Create pedestrians
+            data.pedestrians.forEach(pData => {
+                const pedestrian = createPedestrian(pData);
+                pedestrians.push(pedestrian);
+                scene.add(pedestrian);
+            });
+
+            // Create traffic lights
+            data.traffic_lights.forEach(tData => {
+                const light = createTrafficLight(tData);
+                trafficLights.push(light);
+                scene.add(light);
+            });
+        })
+        .catch(err => console.error('Error fetching environment:', err));
+}
+
+function createVehicle(data) {
+    const vehicleGroup = new THREE.Group();
+
+    // Vehicle body (cyan marker)
+    const geometry = new THREE.BoxGeometry(1.5, 0.8, 3);
+    const material = new THREE.MeshStandardMaterial({ 
+        color: 0x22D3EE,
+        emissive: 0x22D3EE,
+        emissiveIntensity: 0.5
+    });
+    const body = new THREE.Mesh(geometry, material);
     body.position.y = 0.4;
     vehicleGroup.add(body);
 
-    vehicleGroup.position.set(x, 0, z);
-    vehicles.push(vehicleGroup);
-    scene.add(vehicleGroup);
-}
+    // Marker
+    const markerGeometry = new THREE.SphereGeometry(0.5, 16, 16);
+    const markerMaterial = new THREE.MeshBasicMaterial({ 
+        color: 0x22D3EE,
+        transparent: true,
+        opacity: 0.7
+    });
+    const marker = new THREE.Mesh(markerGeometry, markerMaterial);
+    marker.position.y = 2;
+    vehicleGroup.add(marker);
 
-function createPedestrian(x, z) {
-    const pedestrianGeometry = new THREE.ConeGeometry(0.4, 1.5, 8);
-    const pedestrianMaterial = new THREE.MeshStandardMaterial({ color: 0xF59E0B });
-    const pedestrian = new THREE.Mesh(pedestrianGeometry, pedestrianMaterial);
-    pedestrian.position.set(x, 0.75, z);
-    pedestrians.push(pedestrian);
-    scene.add(pedestrian);
-}
-
-function createTrafficLight(x, z, state = 'green') {
-    const lightGroup = new THREE.Group();
+    vehicleGroup.position.set(data.position[0], data.position[1], data.position[2]);
+    vehicleGroup.userData = { speed: data.speed, type: 'vehicle' };
     
+    return vehicleGroup;
+}
+
+function createPedestrian(data) {
+    const pedestrianGroup = new THREE.Group();
+
+    // Body
+    const bodyGeometry = new THREE.CylinderGeometry(0.3, 0.3, 1.5, 8);
+    const bodyMaterial = new THREE.MeshStandardMaterial({ 
+        color: 0xF59E0B,
+        emissive: 0xF59E0B,
+        emissiveIntensity: 0.5
+    });
+    const body = new THREE.Mesh(bodyGeometry, bodyMaterial);
+    body.position.y = 0.75;
+    pedestrianGroup.add(body);
+
+    // Marker
+    const markerGeometry = new THREE.ConeGeometry(0.5, 1, 3);
+    const markerMaterial = new THREE.MeshBasicMaterial({ 
+        color: 0xF59E0B,
+        transparent: true,
+        opacity: 0.7
+    });
+    const marker = new THREE.Mesh(markerGeometry, markerMaterial);
+    marker.position.y = 2.5;
+    pedestrianGroup.add(marker);
+
+    pedestrianGroup.position.set(data.position[0], data.position[1], data.position[2]);
+    pedestrianGroup.userData = { type: 'pedestrian' };
+    
+    return pedestrianGroup;
+}
+
+function createTrafficLight(data) {
+    const lightGroup = new THREE.Group();
+
     // Pole
-    const poleGeometry = new THREE.CylinderGeometry(0.1, 0.1, 5);
+    const poleGeometry = new THREE.CylinderGeometry(0.1, 0.1, 5, 8);
     const poleMaterial = new THREE.MeshStandardMaterial({ color: 0x333333 });
     const pole = new THREE.Mesh(poleGeometry, poleMaterial);
     pole.position.y = 2.5;
     lightGroup.add(pole);
 
+    // Light box
+    const boxGeometry = new THREE.BoxGeometry(0.5, 1.5, 0.3);
+    const boxMaterial = new THREE.MeshStandardMaterial({ color: 0x1a1a1a });
+    const box = new THREE.Mesh(boxGeometry, boxMaterial);
+    box.position.y = 5;
+    lightGroup.add(box);
+
     // Light
-    const lightGeometry = new THREE.SphereGeometry(0.5, 16, 16);
-    const lightColors = { red: 0xEF4444, yellow: 0xF59E0B, green: 0x10B981 };
-    const lightMaterial = new THREE.MeshBasicMaterial({ color: lightColors[state] });
+    const lightGeometry = new THREE.SphereGeometry(0.3, 16, 16);
+    const lightColor = data.state === 'red' ? 0xEF4444 : 
+                       data.state === 'yellow' ? 0xF59E0B : 0x10B981;
+    const lightMaterial = new THREE.MeshBasicMaterial({ 
+        color: lightColor,
+        emissive: lightColor,
+        emissiveIntensity: 1
+    });
     const light = new THREE.Mesh(lightGeometry, lightMaterial);
     light.position.y = 5;
-    light.name = 'lightBulb';
     lightGroup.add(light);
 
-    lightGroup.position.set(x, 0, z);
-    lightGroup.userData.state = state;
-    trafficLights.push(lightGroup);
-    scene.add(lightGroup);
-}
+    // Glow
+    const glowGeometry = new THREE.SphereGeometry(0.5, 16, 16);
+    const glowMaterial = new THREE.MeshBasicMaterial({ 
+        color: lightColor,
+        transparent: true,
+        opacity: 0.3
+    });
+    const glow = new THREE.Mesh(glowGeometry, glowMaterial);
+    glow.position.y = 5;
+    lightGroup.add(glow);
 
-function updateEnvironment(envData) {
-    if (!envData) return;
-
-    // Clear existing objects
-    vehicles.forEach(v => scene.remove(v));
-    pedestrians.forEach(p => scene.remove(p));
-    trafficLights.forEach(t => scene.remove(t));
-    vehicles = [];
-    pedestrians = [];
-    trafficLights = [];
-
-    // Add new vehicles
-    if (envData.vehicles) {
-        envData.vehicles.forEach(v => {
-            createVehicle(v.position[0], v.position[2]);
-        });
-    }
-
-    // Add pedestrians
-    if (envData.pedestrians) {
-        envData.pedestrians.forEach(p => {
-            createPedestrian(p.position[0], p.position[2]);
-        });
-    }
-
-    // Add traffic lights
-    if (envData.traffic_lights) {
-        envData.traffic_lights.forEach(t => {
-            createTrafficLight(t.position[0], t.position[2], t.state);
-        });
-    }
-}
-
-function updateRiskVisualization(riskLevel) {
-    currentRiskLevel = riskLevel;
+    lightGroup.position.set(data.position[0], data.position[1], data.position[2]);
+    lightGroup.userData = { state: data.state, type: 'trafficLight' };
     
-    // Update car glow
-    if (car) {
-        const glow = car.getObjectByName('carGlow');
-        if (glow) {
-            if (riskLevel === 0) {
-                glow.material.color.setHex(0x10B981); // Green
-            } else if (riskLevel === 1) {
-                glow.material.color.setHex(0xF59E0B); // Yellow
-            } else {
-                glow.material.color.setHex(0xEF4444); // Red
-            }
-        }
+    return lightGroup;
+}
+
+function updateCarGlow(riskLevel) {
+    if (!car) return;
+    
+    const glow = car.getObjectByName('carGlow');
+    if (!glow) return;
+
+    currentRiskLevel = riskLevel;
+
+    // Update glow color based on risk
+    if (riskLevel === 2) {
+        glow.material.color.setHex(0xEF4444); // Red
+        glow.material.opacity = 0.5;
+    } else if (riskLevel === 1) {
+        glow.material.color.setHex(0xF59E0B); // Yellow
+        glow.material.opacity = 0.4;
+    } else {
+        glow.material.color.setHex(0x10B981); // Green
+        glow.material.opacity = 0.3;
     }
 
     // Update lane colors
     lanes.forEach(lane => {
-        if (riskLevel === 0) {
-            lane.material.color.setHex(0x10B981);
+        if (riskLevel === 2) {
+            lane.material.color.setHex(0xEF4444);
         } else if (riskLevel === 1) {
             lane.material.color.setHex(0xF59E0B);
         } else {
-            lane.material.color.setHex(0xEF4444);
+            lane.material.color.setHex(0xffffff);
         }
     });
 }
 
 function animate() {
-    animationId = requestAnimationFrame(animate);
+    requestAnimationFrame(animate);
 
-    // Move lanes forward
-    lanes.forEach(lane => {
-        lane.position.z += 0.5;
-        if (lane.position.z > 20) {
-            lane.position.z = -380;
-        }
+    // Animate road movement
+    roadOffset += 0.5;
+    lanes.forEach((lane, index) => {
+        lane.position.z = (-10 * index + roadOffset) % 200 - 100;
     });
 
-    // Move vehicles
+    // Animate vehicles
     vehicles.forEach(vehicle => {
         vehicle.position.z += 0.3;
-        if (vehicle.position.z > 30) {
-            vehicle.position.z = -100;
+        if (vehicle.position.z > 20) {
+            vehicle.position.z = -80;
         }
+        // Slight bobbing
+        vehicle.position.y = Math.sin(Date.now() * 0.001 + vehicle.position.x) * 0.1;
     });
 
-    // Move pedestrians
+    // Animate pedestrians
     pedestrians.forEach(pedestrian => {
-        pedestrian.position.z += 0.2;
-        if (pedestrian.position.z > 30) {
-            pedestrian.position.z = -80;
+        pedestrian.position.z += 0.1;
+        if (pedestrian.position.z > 10) {
+            pedestrian.position.z = -30;
         }
     });
 
-    // Move traffic lights
+    // Pulse car glow
+    if (car) {
+        const glow = car.getObjectByName('carGlow');
+        if (glow) {
+            const pulse = Math.sin(Date.now() * 0.003) * 0.1 + 0.3;
+            glow.material.opacity = pulse;
+        }
+    }
+
+    // Pulse traffic lights
     trafficLights.forEach(light => {
-        light.position.z += 0.3;
-        if (light.position.z > 30) {
-            light.position.z = -100;
+        const glowMesh = light.children[3];
+        if (glowMesh) {
+            const pulse = Math.sin(Date.now() * 0.005) * 0.15 + 0.3;
+            glowMesh.material.opacity = pulse;
         }
     });
 
@@ -282,7 +380,9 @@ function onWindowResize() {
 
 function updateAutopilotScene(data) {
     if (!data) return;
-    updateRiskVisualization(data.risk.level);
+    
+    // Update car glow based on risk level
+    updateCarGlow(data.risk.level);
 }
 
 // Initialize when DOM is ready
@@ -292,10 +392,5 @@ if (document.readyState === 'loading') {
     initAutopilot();
 }
 
-// Fetch and update environment periodically
-setInterval(() => {
-    fetch('/api/environment')
-        .then(res => res.json())
-        .then(data => updateEnvironment(data))
-        .catch(err => console.error('Error fetching environment:', err));
-}, 5000);
+// Update environment periodically
+setInterval(updateEnvironment, 10000);

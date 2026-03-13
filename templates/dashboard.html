@@ -7,7 +7,7 @@
     <div class="dashboard-header">
         <h1>Autopilot Dashboard</h1>
         <div class="district-selector">
-            <label for="districtSelect">Select Karnataka District:</label>
+            <label for="districtSelect">Select Location:</label>
             <select id="districtSelect" onchange="changeDistrict()">
                 <option value="">Loading...</option>
             </select>
@@ -103,20 +103,42 @@
 
     <!-- Map Panel -->
     <div class="map-panel glass-card">
-        <h3>Live Location & Traffic</h3>
-        <div id="map" style="height: 300px;"></div>
-        <div class="map-info">
+        <h3>🗺️ Live Location & Traffic</h3>
+        <div id="map" style="height: 350px; margin-bottom: 1rem;"></div>
+        
+        <!-- Location Info -->
+        <div class="map-info" style="margin-bottom: 1.5rem;">
             <div class="info-item">
-                <span class="info-label">Location:</span>
-                <span id="locationName">Hubballi, Karnataka</span>
+                <span class="info-label">📍 Location:</span>
+                <span id="locationName" style="font-weight: 600;">Hubballi, Karnataka</span>
             </div>
             <div class="info-item">
-                <span class="info-label">Traffic Level:</span>
+                <span class="info-label">🚗 Traffic Level:</span>
                 <span id="trafficLevel" class="traffic-indicator">Medium</span>
             </div>
             <div class="info-item">
-                <span class="info-label">Weather:</span>
+                <span class="info-label">🌤️ Weather:</span>
                 <span id="weatherDesc">Clear sky</span>
+            </div>
+        </div>
+
+        <!-- Roads & Highways Section -->
+        <div class="roads-section" style="margin-bottom: 1.5rem;">
+            <h4 style="margin-bottom: 1rem; color: var(--accent); display: flex; align-items: center; gap: 0.5rem;">
+                <span>🛣️</span> Nearby Roads & Highways
+            </h4>
+            <div id="roadsInfo" class="roads-grid">
+                <!-- Will be populated dynamically -->
+            </div>
+        </div>
+
+        <!-- Driving Recommendations Section -->
+        <div class="recommendations-section">
+            <h4 style="margin-bottom: 1rem; color: var(--success); display: flex; align-items: center; gap: 0.5rem;">
+                <span>💡</span> Driving Recommendations
+            </h4>
+            <div id="drivingRecommendations" class="recommendations-grid">
+                <!-- Will be populated dynamically -->
             </div>
         </div>
     </div>
@@ -131,10 +153,59 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="{{ url_for('static', filename='js/autopilot.js') }}"></script>
 <script>
 let map;
 let currentDistrict = 'Hubballi';
+let gpsWatchId = null;
+let realGPSEnabled = false;
+
+// Initialize GPS tracking
+function initGPSTracking() {
+    if ('geolocation' in navigator) {
+        gpsWatchId = navigator.geolocation.watchPosition(
+            position => {
+                const lat = position.coords.latitude;
+                const lon = position.coords.longitude;
+                const accuracy = position.coords.accuracy;
+                
+                // Update server with GPS location
+                fetch('/api/gps/location', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({latitude: lat, longitude: lon, accuracy: accuracy})
+                })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.success) {
+                        realGPSEnabled = true;
+                        updateMapWithGPS(lat, lon);
+                    }
+                })
+                .catch(err => console.error('GPS update error:', err));
+            },
+            error => {
+                console.warn('GPS error:', error.message);
+                realGPSEnabled = false;
+            },
+            {enableHighAccuracy: true, maximumAge: 5000, timeout: 10000}
+        );
+    }
+}
+
+function updateMapWithGPS(lat, lon) {
+    if (map) {
+        // Update marker position
+        map.setView([lat, lon], map.getZoom());
+        L.marker([lat, lon])
+            .addTo(map)
+            .bindPopup('<b>Current GPS Location</b>')
+            .openPopup();
+    }
+}
 
 // Load districts on page load
 function loadDistricts() {
@@ -170,28 +241,80 @@ function initMap(lat, lon) {
 }
 
 function changeDistrict() {
-    currentDistrict = document.getElementById('districtSelect').value;
-    updateDashboard();
+    const newDistrict = document.getElementById('districtSelect').value;
+    if (newDistrict && newDistrict !== currentDistrict) {
+        console.log('>>> Changing city from', currentDistrict, 'to', newDistrict);
+        currentDistrict = newDistrict;
+        window.currentDistrict = newDistrict; // Update global
+        
+        // Clear any existing update interval
+        if (window.dashboardUpdateInterval) {
+            clearInterval(window.dashboardUpdateInterval);
+        }
+        
+        // Update immediately with new city
+        updateDashboard();
+        
+        // Restart interval with new city
+        window.dashboardUpdateInterval = setInterval(updateDashboard, 2000);
+    }
 }
 
 function updateDashboard() {
-    fetch(`/api/data?district=${currentDistrict}`)
-        .then(res => res.json())
+    console.log('>>> Fetching data for:', currentDistrict);
+    
+    fetch(`/api/data?city=${encodeURIComponent(currentDistrict)}`)
+        .then(res => {
+            console.log('>>> Response status:', res.status);
+            if (!res.ok) {
+                throw new Error(`HTTP error! status: ${res.status}`);
+            }
+            return res.json();
+        })
         .then(data => {
-            // Update metrics
-            document.getElementById('speed').textContent = data.driving.speed + ' km/h';
+            console.log('>>> Received data for:', data.driving.location);
+            console.log('>>> Weather:', data.driving.weather, 'Temp:', data.driving.temperature, 'Humidity:', data.driving.humidity, 'Traffic:', data.driving.traffic);
+            
+            // Update metrics with explicit values
+            const speedEl = document.getElementById('speed');
+            const weatherEl = document.getElementById('weather');
+            const tempEl = document.getElementById('temperature');
+            const humidityEl = document.getElementById('humidity');
+            const windEl = document.getElementById('windSpeed');
+            const trafficEl = document.getElementById('traffic');
+            const alertnessEl = document.getElementById('alertness');
+            const riskScoreEl = document.getElementById('riskScore');
+            
+            if (speedEl) speedEl.textContent = Math.round(data.driving.speed) + ' km/h';
+            if (weatherEl) weatherEl.textContent = data.driving.weather;
+            if (tempEl) tempEl.textContent = Math.round(data.driving.temperature) + '°C';
+            if (humidityEl) humidityEl.textContent = data.driving.humidity + '%';
+            if (windEl) windEl.textContent = data.driving.wind_speed.toFixed(1) + ' m/s';
+            if (trafficEl) trafficEl.textContent = data.driving.traffic_level;
+            if (alertnessEl) alertnessEl.textContent = Math.round(data.driver.alertness) + '%';
+            if (riskScoreEl) riskScoreEl.textContent = Math.round(data.risk.score);
+            
+            console.log('>>> Updated DOM elements');
+            
             document.getElementById('speedDisplay').textContent = Math.round(data.driving.speed);
-            document.getElementById('weather').textContent = data.driving.weather;
-            document.getElementById('temperature').textContent = data.driving.temperature + '°C';
-            document.getElementById('humidity').textContent = data.driving.humidity + '%';
-            document.getElementById('windSpeed').textContent = data.driving.wind_speed + ' m/s';
-            document.getElementById('traffic').textContent = data.driving.traffic_level;
-            document.getElementById('alertness').textContent = data.driver.alertness + '%';
-            document.getElementById('riskScore').textContent = data.risk.score;
             document.getElementById('modeDisplay').textContent = data.suggested_mode;
             document.getElementById('locationName').textContent = data.driving.location;
             document.getElementById('trafficLevel').textContent = data.driving.traffic_level;
             document.getElementById('weatherDesc').textContent = data.driving.weather_description;
+
+            // Show GPS accuracy if available
+            if (data.driving.gps && data.driving.gps.accuracy) {
+                const gpsInfo = document.createElement('div');
+                gpsInfo.className = 'gps-info';
+                gpsInfo.innerHTML = `📍 GPS Accuracy: ${Math.round(data.driving.gps.accuracy)}m`;
+                gpsInfo.style.cssText = 'position: fixed; bottom: 20px; right: 20px; background: rgba(79, 70, 229, 0.9); color: white; padding: 0.5rem 1rem; border-radius: 8px; font-size: 0.9rem; z-index: 1000;';
+                
+                // Remove old GPS info
+                const oldInfo = document.querySelector('.gps-info');
+                if (oldInfo) oldInfo.remove();
+                
+                document.body.appendChild(gpsInfo);
+            }
 
             // Update traffic color indicator
             const trafficLevelEl = document.getElementById('trafficLevel');
@@ -217,17 +340,40 @@ function updateDashboard() {
                 riskCard.style.borderColor = '#10B981';
             }
 
+            // Show high risk warning
+            if (data.risk.score > 70) {
+                // Remove any existing warnings first
+                const existingWarnings = document.querySelectorAll('.high-risk-warning');
+                existingWarnings.forEach(w => w.remove());
+                
+                const warningDiv = document.createElement('div');
+                warningDiv.className = 'high-risk-warning';
+                warningDiv.innerHTML = '⚠️ High risk detected';
+                warningDiv.style.cssText = 'position: fixed; top: 100px; left: 50%; transform: translateX(-50%); background: rgba(239, 68, 68, 0.9); color: white; padding: 1rem 2rem; border-radius: 8px; font-size: 1.2rem; font-weight: bold; z-index: 1000; animation: pulse 1s infinite;';
+                document.body.appendChild(warningDiv);
+                setTimeout(() => warningDiv.remove(), 5000);
+            }
+
             // Update alerts
             updateAIAlerts(data);
+
+            // Update roads and recommendations
+            updateRoadsInfo(data);
+            updateDrivingRecommendations(data);
 
             // Update map
             const [lat, lon] = data.driving.coordinates;
             initMap(lat, lon);
 
             // Update 3D scene
-            updateAutopilotScene(data);
+            if (typeof updateAutopilotScene === 'function') {
+                updateAutopilotScene(data);
+            }
         })
-        .catch(err => console.error('Error updating dashboard:', err));
+        .catch(err => {
+            console.error('Error updating dashboard:', err);
+            // Don't show error to user, just log it
+        });
 }
 
 function updateAIAlerts(data) {
@@ -261,37 +407,243 @@ function addAIAlert(title, message, type) {
     alertsContainer.appendChild(alert);
 }
 
+// Update roads and highways information
+function updateRoadsInfo(data) {
+    const roadsContainer = document.getElementById('roadsInfo');
+    const location = data.driving.location || currentDistrict;
+    
+    // Road database for Karnataka cities
+    const roadDatabase = {
+        'Bengaluru': [
+            { name: 'NH 44 (Bangalore-Hyderabad Highway)', type: 'National Highway', status: 'Good', traffic: 'High' },
+            { name: 'NH 48 (Bangalore-Mumbai Highway)', type: 'National Highway', status: 'Excellent', traffic: 'Very High' },
+            { name: 'NH 75 (Bangalore-Mangalore Highway)', type: 'National Highway', status: 'Good', traffic: 'Moderate' },
+            { name: 'Outer Ring Road (ORR)', type: 'Ring Road', status: 'Excellent', traffic: 'High' }
+        ],
+        'Hubballi': [
+            { name: 'NH 48 (Mumbai-Bangalore Highway)', type: 'National Highway', status: 'Excellent', traffic: 'Moderate' },
+            { name: 'NH 218 (Hubli-Solapur Road)', type: 'National Highway', status: 'Good', traffic: 'Low' },
+            { name: 'SH 34 (Hubli-Dharwad Road)', type: 'State Highway', status: 'Good', traffic: 'Moderate' },
+            { name: 'Gokul Road', type: 'City Road', status: 'Good', traffic: 'High' }
+        ],
+        'Mysuru': [
+            { name: 'NH 275 (Bangalore-Mysore Highway)', type: 'National Highway', status: 'Excellent', traffic: 'Moderate' },
+            { name: 'NH 766 (Mysore-Ooty Road)', type: 'National Highway', status: 'Good', traffic: 'Low' },
+            { name: 'Ring Road', type: 'Ring Road', status: 'Good', traffic: 'Moderate' }
+        ],
+        'Mangaluru': [
+            { name: 'NH 66 (Coastal Highway)', type: 'National Highway', status: 'Excellent', traffic: 'Moderate' },
+            { name: 'NH 75 (Mangalore-Bangalore Highway)', type: 'National Highway', status: 'Good', traffic: 'Moderate' }
+        ]
+    };
+    
+    const roads = roadDatabase[location] || roadDatabase['Hubballi'];
+    
+    roadsContainer.innerHTML = roads.map(road => {
+        const statusColor = road.status === 'Excellent' ? '#10B981' : road.status === 'Good' ? '#22D3EE' : '#F59E0B';
+        const trafficColor = road.traffic === 'Low' ? '#10B981' : road.traffic === 'Moderate' ? '#F59E0B' : '#EF4444';
+        
+        return `
+            <div class="road-card">
+                <div class="road-header">
+                    <span class="road-name">${road.name}</span>
+                    <span class="road-type">${road.type}</span>
+                </div>
+                <div class="road-details">
+                    <span style="color: ${statusColor};">✓ ${road.status}</span>
+                    <span style="color: ${trafficColor};">🚗 ${road.traffic}</span>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+// Update driving recommendations
+function updateDrivingRecommendations(data) {
+    const recsContainer = document.getElementById('drivingRecommendations');
+    const recommendations = [];
+    
+    if (data.driving.speed > 100) {
+        recommendations.push({ icon: '🚗', title: 'Reduce Speed', message: `Speed ${Math.round(data.driving.speed)} km/h is excessive. Slow down to 80 km/h.`, type: 'danger' });
+    }
+    
+    if (data.driving.weather === 'Rain' || data.driving.weather === 'Heavy Rain') {
+        recommendations.push({ icon: '🌧️', title: 'Rainy Conditions', message: 'Use headlights, maintain safe distance, reduce speed by 20-30%.', type: 'warning' });
+    }
+    
+    if (data.driver.alertness < 50) {
+        recommendations.push({ icon: '⚠️', title: 'Low Alertness', message: 'STOP DRIVING. Find safe place to rest for 20 minutes.', type: 'danger' });
+    }
+    
+    const location = data.driving.location || currentDistrict;
+    if (location.includes('Hubballi')) {
+        recommendations.push({ icon: '🛣️', title: 'Hubballi Routes', message: 'NH 48 best for long distance. Gokul Road busy during evenings.', type: 'info' });
+    }
+    
+    if (recommendations.length === 0) {
+        recommendations.push({ icon: '✅', title: 'Safe Driving', message: 'Conditions are good. Maintain speed limits and stay alert.', type: 'success' });
+    }
+    
+    recsContainer.innerHTML = recommendations.map(rec => `
+        <div class="recommendation-card rec-${rec.type}">
+            <div class="rec-icon">${rec.icon}</div>
+            <div class="rec-content">
+                <div class="rec-title">${rec.title}</div>
+                <div class="rec-message">${rec.message}</div>
+            </div>
+        </div>
+    `).join('');
+}
+
 function toggleVoiceAssistant() {
     if ('webkitSpeechRecognition' in window) {
         const recognition = new webkitSpeechRecognition();
         recognition.lang = 'en-US';
-        recognition.onresult = (event) => {
-            const command = event.results[0][0].transcript.toLowerCase();
-            handleVoiceCommand(command);
+        recognition.continuous = false;
+        recognition.interimResults = false;
+        
+        recognition.onstart = () => {
+            console.log('Voice recognition started - Please speak now');
+            // Don't speak during recognition to avoid feedback loop
         };
+        
+        recognition.onresult = (event) => {
+            const command = event.results[0][0].transcript;
+            console.log('Voice command received:', command);
+            handleVoiceCommand(command.toLowerCase());
+        };
+        
+        recognition.onerror = (event) => {
+            console.error('Voice recognition error:', event.error);
+            if (event.error !== 'no-speech' && event.error !== 'aborted') {
+                speak('Sorry, I did not catch that. Please try again.');
+            }
+        };
+        
+        recognition.onend = () => {
+            console.log('Voice recognition ended');
+        };
+        
         recognition.start();
     } else {
-        alert('Voice recognition not supported');
+        alert('Voice recognition not supported in this browser. Please use Chrome or Edge.');
     }
 }
 
 function handleVoiceCommand(command) {
-    if (command.includes('start monitoring')) {
-        speak('Monitoring started. Drive safely.');
-    } else if (command.includes('status')) {
-        speak('All systems operational.');
-    }
+    console.log('Processing command:', command);
+    console.log('Current district:', currentDistrict);
+    
+    fetch(`/api/data?city=${encodeURIComponent(currentDistrict)}`)
+        .then(res => {
+            console.log('API response status:', res.status);
+            if (!res.ok) {
+                throw new Error(`HTTP error! status: ${res.status}`);
+            }
+            return res.json();
+        })
+        .then(data => {
+            console.log('Data fetched for voice command:', data);
+            
+            // Normalize command for better matching
+            const cmd = command.toLowerCase().trim();
+            console.log('Normalized command:', cmd);
+            console.log('Checking command patterns...');
+            
+            // Risk score queries
+            if (cmd.includes('risk')) {
+                console.log('✓ Matched: Risk query');
+                const riskScore = Math.round(data.risk.score);
+                const riskLevel = data.risk.level === 2 ? 'high' : data.risk.level === 1 ? 'medium' : 'low';
+                const condition = data.risk.level === 0 ? 'safe' : data.risk.level === 1 ? 'moderate' : 'dangerous';
+                speak(`The current risk score is ${riskScore}. Risk level is ${riskLevel}. Driving conditions are ${condition}.`);
+            }
+            // Speed queries
+            else if (cmd.includes('speed') || cmd.includes('fast')) {
+                console.log('✓ Matched: Speed query');
+                const speed = Math.round(data.driving.speed);
+                const speedStatus = speed > 100 ? 'You are driving very fast' : speed > 80 ? 'You are driving fast' : 'Speed is normal';
+                speak(`The vehicle speed is ${speed} kilometers per hour. ${speedStatus}.`);
+            }
+            // Traffic queries
+            else if (cmd.includes('traffic') || cmd.includes('congestion') || cmd.includes('road')) {
+                console.log('✓ Matched: Traffic query');
+                const trafficLevel = data.driving.traffic_level;
+                const trafficDensity = Math.round(data.driving.traffic);
+                speak(`The current traffic level is ${trafficLevel}. Traffic density is ${trafficDensity} percent.`);
+            }
+            // Weather queries
+            else if (cmd.includes('weather') || cmd.includes('temperature') || cmd.includes('temp')) {
+                console.log('✓ Matched: Weather query');
+                const weather = data.driving.weather;
+                const temp = Math.round(data.driving.temperature);
+                const humidity = data.driving.humidity;
+                speak(`The weather condition is ${weather} with temperature ${temp} degrees celsius and humidity ${humidity} percent.`);
+            }
+            // Alertness queries
+            else if (cmd.includes('alert') || cmd.includes('drowsy') || cmd.includes('fatigue') || cmd.includes('tired')) {
+                console.log('✓ Matched: Alertness query');
+                const alertness = Math.round(data.driver.alertness);
+                const status = alertness > 75 ? 'You are alert and focused' : alertness > 50 ? 'Your alertness is moderate' : 'You are showing signs of fatigue';
+                speak(`The driver alertness level is ${alertness} percent. ${status}.`);
+            }
+            // Status query
+            else if (cmd.includes('status') || cmd.includes('report') || cmd.includes('summary')) {
+                console.log('✓ Matched: Status query');
+                const speed = Math.round(data.driving.speed);
+                const riskLevel = data.risk.level === 2 ? 'high' : data.risk.level === 1 ? 'medium' : 'low';
+                const alertness = Math.round(data.driver.alertness);
+                const traffic = data.driving.traffic_level;
+                speak(`System status: Speed ${speed} kilometers per hour. Risk level ${riskLevel}. Alertness ${alertness} percent. Traffic is ${traffic}. All systems operational.`);
+            }
+            // Start monitoring
+            else if (cmd.includes('start')) {
+                console.log('✓ Matched: Start monitoring');
+                speak('Monitoring started. Drive safely.');
+            }
+            // Stop monitoring
+            else if (cmd.includes('stop')) {
+                console.log('✓ Matched: Stop monitoring');
+                speak('Monitoring stopped.');
+            }
+            // Help query
+            else if (cmd.includes('help') || cmd.includes('command')) {
+                console.log('✓ Matched: Help query');
+                speak('You can ask about risk score, vehicle speed, traffic conditions, weather, driver alertness, or system status. You can also say start monitoring or stop monitoring.');
+            }
+            // Default response
+            else {
+                console.log('✗ No match found for command:', cmd);
+                console.log('Available keywords: risk, speed, fast, traffic, congestion, road, weather, temperature, temp, alert, drowsy, fatigue, tired, status, report, summary, start, stop, help, command');
+                speak('Command not recognized. Say help to hear available commands.');
+            }
+        })
+        .catch(err => {
+            console.error('Error fetching data for voice command:', err);
+            speak('Unable to fetch data. Please try again.');
+        });
 }
 
 function speak(text) {
+    console.log('Speaking:', text);
     const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = 1.0;
+    utterance.pitch = 1.0;
+    utterance.volume = 1.0;
+    utterance.lang = 'en-US';
     speechSynthesis.speak(utterance);
 }
 
 // Initialize
 loadDistricts();
 initMap(15.3647, 75.1240);
+initGPSTracking();
 updateDashboard();
-setInterval(updateDashboard, 2000);
+
+// Store interval globally so it can be cleared
+window.dashboardUpdateInterval = setInterval(updateDashboard, 2000);
+
+// Make currentDistrict accessible globally
+window.currentDistrict = currentDistrict;
 </script>
 {% endblock %}
