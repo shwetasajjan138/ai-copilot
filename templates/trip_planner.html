@@ -18,11 +18,13 @@
         <div class="form-row">
             <div class="form-group">
                 <label>📍 From</label>
-                <input type="text" id="from" placeholder="Starting location" required>
+                <input type="text" id="from" placeholder="Starting location" required pattern="[A-Za-z ]+" title="Please enter a valid city name (letters only)">
+                <span class="error-msg" id="from-error"></span>
             </div>
             <div class="form-group">
                 <label>🎯 To</label>
-                <input type="text" id="to" placeholder="Destination" required>
+                <input type="text" id="to" placeholder="Destination" required pattern="[A-Za-z ]+" title="Please enter a valid city name (letters only)">
+                <span class="error-msg" id="to-error"></span>
             </div>
         </div>
 
@@ -315,6 +317,26 @@
     color: #F59E0B;
 }
 
+.error-msg {
+    color: #EF4444;
+    font-size: 0.85rem;
+    margin-top: 0.25rem;
+    display: none;
+}
+
+.error-msg.show {
+    display: block;
+}
+
+.form-group input.invalid {
+    border-color: #EF4444;
+    background: rgba(239, 68, 68, 0.1);
+}
+
+.form-group input.valid {
+    border-color: #10B981;
+}
+
 .plan-btn {
     width: 100%;
     padding: 1.25rem;
@@ -419,6 +441,85 @@ let people = [];
 let cars = [];
 let map = null;
 
+// Supported cities list
+const supportedCities = [
+    'Bengaluru', 'Mysuru', 'Hubballi', 'Dharwad', 'Belagavi',
+    'Kalaburagi', 'Ballari', 'Shivamogga', 'Mangaluru', 'Tumakuru',
+    'Bidar', 'Vijayapura', 'Hyderabad', 'Mumbai', 'Delhi', 'Chennai', 'Pune'
+];
+
+// Normalize city name to match supported list (case-insensitive)
+function normalizeCity(value) {
+    return supportedCities.find(c => c.toLowerCase() === value.toLowerCase()) || value;
+}
+
+// Validate location input
+function validateLocation(input) {
+    const value = input.value.trim();
+    const errorSpan = document.getElementById(input.id + '-error');
+    
+    // Check if empty
+    if (!value) {
+        input.classList.remove('valid', 'invalid');
+        errorSpan.textContent = '';
+        errorSpan.classList.remove('show');
+        return false;
+    }
+    
+    // Check if contains numbers
+    if (/\d/.test(value)) {
+        input.classList.add('invalid');
+        input.classList.remove('valid');
+        errorSpan.textContent = '❌ Invalid: Location cannot contain numbers';
+        errorSpan.classList.add('show');
+        return false;
+    }
+    
+    // Check if contains only letters and spaces
+    if (!/^[A-Za-z ]+$/.test(value)) {
+        input.classList.add('invalid');
+        input.classList.remove('valid');
+        errorSpan.textContent = '❌ Invalid: Only letters and spaces allowed';
+        errorSpan.classList.add('show');
+        return false;
+    }
+    
+    // Check if it's a supported city (case-insensitive)
+    const cityMatch = supportedCities.find(city => 
+        city.toLowerCase() === value.toLowerCase()
+    );
+    
+    if (!cityMatch) {
+        input.classList.add('invalid');
+        input.classList.remove('valid');
+        errorSpan.textContent = `⚠️ Warning: "${value}" is not in our supported cities list. Supported: ${supportedCities.slice(0, 5).join(', ')}, etc.`;
+        errorSpan.classList.add('show');
+        return true; // Allow but warn
+    }
+    
+    // Valid city
+    input.classList.add('valid');
+    input.classList.remove('invalid');
+    errorSpan.textContent = '✅ Valid city';
+    errorSpan.classList.add('show');
+    setTimeout(() => {
+        errorSpan.classList.remove('show');
+    }, 2000);
+    return true;
+}
+
+// Add real-time validation
+document.addEventListener('DOMContentLoaded', () => {
+    const fromInput = document.getElementById('from');
+    const toInput = document.getElementById('to');
+    
+    fromInput.addEventListener('input', () => validateLocation(fromInput));
+    fromInput.addEventListener('blur', () => validateLocation(fromInput));
+    
+    toInput.addEventListener('input', () => validateLocation(toInput));
+    toInput.addEventListener('blur', () => validateLocation(toInput));
+});
+
 // Mode switching
 document.querySelectorAll('.mode-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -501,12 +602,23 @@ function renderCars() {
 }
 
 async function suggestDates() {
-    const from = document.getElementById('from').value;
-    const to = document.getElementById('to').value;
+    const from = document.getElementById('from').value.trim();
+    const to = document.getElementById('to').value.trim();
     const date = document.getElementById('date').value;
     
     if (!from || !to || !date) {
-        alert('Please fill From, To, and Date fields first');
+        alert('❌ Please fill From, To, and Date fields first');
+        return;
+    }
+    
+    // Validate locations
+    if (/\d/.test(from) || /\d/.test(to)) {
+        alert('❌ Invalid: Location names cannot contain numbers');
+        return;
+    }
+    
+    if (!/^[A-Za-z ]+$/.test(from) || !/^[A-Za-z ]+$/.test(to)) {
+        alert('❌ Invalid: Only letters and spaces allowed in location names');
         return;
     }
     
@@ -515,7 +627,7 @@ async function suggestDates() {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({
-                from, to, date,
+                from: normalizeCity(from), to: normalizeCity(to), date,
                 mode: currentMode,
                 people: people.length
             })
@@ -566,44 +678,43 @@ function selectDate(dateStr) {
 }
 
 async function planTrip() {
-    const from = document.getElementById('from').value;
-    const to = document.getElementById('to').value;
+    const from = document.getElementById('from').value.trim();
+    const to   = document.getElementById('to').value.trim();
     const date = document.getElementById('date').value;
     const time = document.getElementById('time').value;
-    
+
     if (!from || !to || !date || !time) {
-        alert('Please fill all required fields');
+        alert('❌ Please fill all required fields (From, To, Date, Time)');
         return;
     }
-    
-    const tripData = {
-        mode: currentMode,
-        from, to, date, time,
-        people, cars
-    };
-    
-    console.log('Sending trip data:', tripData);
-    
+    if (from.toLowerCase() === to.toLowerCase()) {
+        alert('❌ From and To locations cannot be the same');
+        return;
+    }
+
+    const btn = document.querySelector('.plan-btn');
+    btn.disabled = true;
+    btn.textContent = '⏳ Planning...';
+
     try {
         const response = await fetch('/api/plan_trip', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify(tripData)
+            body: JSON.stringify({
+                mode: currentMode,
+                from: normalizeCity(from),
+                to:   normalizeCity(to),
+                date, time, people, cars
+            })
         });
-        
-        console.log('Response status:', response.status);
         const result = await response.json();
-        console.log('Response data:', result);
-        
-        if (result.error) {
-            alert('Error: ' + result.error);
-            return;
-        }
-        
+        if (result.error) { alert('Error: ' + result.error); return; }
         displayResults(result);
-    } catch (error) {
-        console.error('Error:', error);
-        alert('Failed to plan trip: ' + error.message);
+    } catch (err) {
+        alert('Failed to plan trip: ' + err.message);
+    } finally {
+        btn.disabled = false;
+        btn.textContent = '🚀 Plan Trip';
     }
 }
 
@@ -673,13 +784,16 @@ function displayResults(data) {
 function initMap(route) {
     if (map) map.remove();
     
-    map = L.map('route-map').setView([route.start.lat, route.start.lng], 10);
+    map = L.map('route-map');
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
     
-    L.marker([route.start.lat, route.start.lng]).addTo(map).bindPopup('Start');
-    L.marker([route.end.lat, route.end.lng]).addTo(map).bindPopup('End');
+    const startMarker = L.marker([route.start.lat, route.start.lng]).addTo(map).bindPopup('🟢 Start').openPopup();
+    const endMarker = L.marker([route.end.lat, route.end.lng]).addTo(map).bindPopup('🔴 End');
     
-    L.polyline(route.path, {color: '#4F46E5', weight: 4}).addTo(map);
+    const polyline = L.polyline(route.path, {color: '#4F46E5', weight: 4}).addTo(map);
+    
+    // Auto-fit map to show both markers
+    map.fitBounds(polyline.getBounds(), { padding: [40, 40] });
 }
 
 // Initialize

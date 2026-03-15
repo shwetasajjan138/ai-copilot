@@ -55,7 +55,18 @@ class DriverMonitor:
         self.last_blink_time = time.time()
         self.blink_frequency = 0
         self.blink_start_time = time.time()
-        
+
+        # ── Head sway / intoxication detection ──────────────────────────
+        self.sway_window      = 90          # frames (~3s at 30fps) to analyse
+        self.yaw_history      = []          # rolling yaw offsets
+        self.pitch_history    = []          # rolling pitch offsets
+        self.sway_score       = 0.0         # 0-100
+        self.intox_level      = 0           # 0=none 1=possible 2=likely 3=high
+        self.intox_label      = 'None'
+        self.sway_reversals   = 0           # direction-change count in window
+        self.last_yaw_sign    = 0
+        # ────────────────────────────────────────────────────────────────
+
         # Enhanced tracking for accuracy
         self.ear_values = []
         self.mar_values = []
@@ -268,6 +279,77 @@ class DriverMonitor:
         except Exception as e:
             return False
     
+    def analyse_head_sway(self, yaw: float, pitch: float) -> dict:
+        """
+        Detect intoxication-style head sway.
+        Looks for repeated direction reversals (oscillation) in the yaw/pitch
+        signal over a rolling window.  A drunk driver's head tends to drift
+        left-right (or nod) repeatedly with moderate amplitude.
+        """
+        self.yaw_history.append(yaw)
+        self.pitch_history.append(pitch)
+
+        # Keep only the last N frames
+        if len(self.yaw_history) > self.sway_window:
+            self.yaw_history.pop(0)
+            self.pitch_history.pop(0)
+
+        n = len(self.yaw_history)
+        if n < 20:                          # not enough data yet
+            return self._sway_result()
+
+        # ── Amplitude: std-dev of yaw over the window ──────────────────────
+        yaw_arr   = np.array(self.yaw_history)
+        pitch_arr = np.array(self.pitch_history)
+        yaw_std   = float(np.std(yaw_arr))
+        pitch_std = float(np.std(pitch_arr))
+        amplitude = max(yaw_std, pitch_std)   # dominant axis
+
+        # ── Reversal count: how many times sign of yaw changes ─────────────
+        reversals = 0
+        for i in range(1, n):
+            prev, curr = yaw_arr[i - 1], yaw_arr[i]
+            if abs(curr) > 0.03:            # ignore tiny jitter
+                sign = 1 if curr > 0 else -1
+                if sign != self.last_yaw_sign and self.last_yaw_sign != 0:
+                    reversals += 1
+                self.last_yaw_sign = sign
+        self.sway_reversals = reversals
+
+        # ── Frequency: reversals per second (window = sway_window/30 s) ───
+        window_secs  = n / 30.0
+        reversal_hz  = reversals / window_secs if window_secs > 0 else 0
+
+        # ── Score formula ──────────────────────────────────────────────────
+        # Drunk sway: amplitude 0.05-0.25, frequency 0.3-1.5 Hz
+        amp_score  = min(100, (amplitude / 0.15) * 60)   # peaks at ~0.15 std
+        freq_score = min(100, (reversal_hz / 1.0) * 60)  # peaks at ~1 Hz
+        self.sway_score = round(min(100.0, (amp_score + freq_score) / 2), 1)
+
+        # ── Classify ───────────────────────────────────────────────────────
+        if self.sway_score >= 70:
+            self.intox_level = 3
+            self.intox_label = 'High — Possible Intoxication'
+        elif self.sway_score >= 45:
+            self.intox_level = 2
+            self.intox_label = 'Likely Impaired'
+        elif self.sway_score >= 25:
+            self.intox_level = 1
+            self.intox_label = 'Possible Intoxication'
+        else:
+            self.intox_level = 0
+            self.intox_label = 'None'
+
+        return self._sway_result()
+
+    def _sway_result(self) -> dict:
+        return {
+            'sway_score':   self.sway_score,
+            'intox_level':  self.intox_level,
+            'intox_label':  self.intox_label,
+            'sway_reversals': self.sway_reversals,
+        }
+
     def detect_head_direction(self, face_landmarks):
         """Detect head direction"""
         if face_landmarks is None:
@@ -339,6 +421,9 @@ class DriverMonitor:
             head_direction = 'forward'
             blink_freq = self.blink_frequency
             
+            # initialise sway_data so it's always defined
+            sway_data = self._sway_result()
+
             if results.multi_face_landmarks:
                 self.face_detected_frames += 1
                 self.no_face_frames = 0
@@ -427,6 +512,9 @@ class DriverMonitor:
                     # Head direction
                     head_direction, yaw, pitch = self.detect_head_direction(face_landmarks)
                     head_turned = head_direction != 'forward'
+
+                    # Head sway / intoxication analysis
+                    sway_data = self.analyse_head_sway(yaw, pitch)
                     
                     if head_turned:
                         self.head_turned_frames += 1
@@ -469,7 +557,12 @@ class DriverMonitor:
                 'blink_frequency': blink_freq,
                 'camera_blocked': self.camera_blocked,
                 'camera_status': self.last_camera_status,
-                'no_face_frames': self.no_face_frames
+                'no_face_frames': self.no_face_frames,
+                # sway / intoxication
+                'sway_score':   sway_data.get('sway_score', 0),
+                'intox_level':  sway_data.get('intox_level', 0),
+                'intox_label':  sway_data.get('intox_label', 'None'),
+                'sway_reversals': sway_data.get('sway_reversals', 0),
             }
             
             # Check alerts
@@ -514,6 +607,10 @@ class DriverMonitor:
             'camera_blocked': False,
             'camera_status': 'simulated',
             'no_face_frames': 0,
+            'sway_score':   0,
+            'intox_level':  0,
+            'intox_label':  'None',
+            'sway_reversals': 0,
             'alert_info': {'level': 0, 'alert_triggered': False, 'siren_triggered': False, 'consecutive_frames': 0, 'avg_drowsiness': 0}
         }
     

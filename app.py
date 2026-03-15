@@ -11,10 +11,14 @@ from modules.decision_agent import DecisionAgent
 from modules.video_analysis import VideoAnalyzer
 from modules.trip_recommender import TripRecommender
 from modules.trip_planner import trip_planner
+from database import init_db, save_risk_event, save_trip, get_full_report, save_intoxication_event
 import threading
 import time
 
 app = Flask(__name__)
+
+# Initialise database on startup
+init_db()
 
 # Initialize modules
 data_collector = DataCollector()
@@ -125,7 +129,36 @@ def get_data():
         
         # Risk analysis
         risk_data = risk_analyzer.analyze_risk(driving_data, fatigue_data)
-        
+
+        # Persist medium/high risk events
+        if risk_data['risk_level'] >= 1:
+            try:
+                save_risk_event({
+                    'risk_level':    int(risk_data['risk_level']),
+                    'risk_score':    float(risk_data['risk_score']),
+                    'risk_factors':  risk_data['risk_factors'],
+                    'speed':         float(driving_data['speed']),
+                    'weather':       str(driving_data['weather']),
+                    'traffic_level': str(driving_data['traffic_level']),
+                    'location':      str(driving_data['location']),
+                })
+            except Exception as db_err:
+                print(f'[DB] risk_event save error: {db_err}')
+
+        # Persist intoxication events (level >= 1 = possible)
+        if fatigue_data.get('intox_level', 0) >= 1:
+            try:
+                save_intoxication_event({
+                    'intox_level':    int(fatigue_data['intox_level']),
+                    'intox_label':    str(fatigue_data['intox_label']),
+                    'sway_score':     float(fatigue_data['sway_score']),
+                    'sway_reversals': int(fatigue_data.get('sway_reversals', 0)),
+                    'alertness_score': float(fatigue_data['alertness_score']),
+                    'location':       str(driving_data['location']),
+                })
+            except Exception as db_err:
+                print(f'[DB] intoxication save error: {db_err}')
+
         # Get recommendations
         recommendations = decision_agent.generate_recommendations(risk_data, driving_data, fatigue_data)
         
@@ -160,7 +193,11 @@ def get_data():
                 'camera_blocked': bool(fatigue_data.get('camera_blocked', False)),
                 'camera_status': str(fatigue_data.get('camera_status', 'active')),
                 'no_face_frames': int(fatigue_data.get('no_face_frames', 0)),
-                'alert_info': fatigue_data.get('alert_info', {'level': 0, 'siren_level': 0})
+                'alert_info': fatigue_data.get('alert_info', {'level': 0, 'siren_level': 0}),
+                'sway_score':    float(fatigue_data.get('sway_score', 0)),
+                'intox_level':   int(fatigue_data.get('intox_level', 0)),
+                'intox_label':   str(fatigue_data.get('intox_label', 'None')),
+                'sway_reversals': int(fatigue_data.get('sway_reversals', 0)),
             },
             'risk': {
                 'level': int(risk_data['risk_level']),
@@ -181,6 +218,13 @@ def get_data():
         import traceback
         traceback.print_exc()
         return jsonify({'error': str(e)}), 500
+
+@app.route('/api/rest_locations')
+def get_rest_locations():
+    """Return rest stops and hotels for the selected city."""
+    city = request.args.get('city', 'Hubballi')
+    data = data_collector.get_rest_locations(city)
+    return jsonify(data)
 
 @app.route('/api/environment')
 def get_environment():
@@ -429,12 +473,48 @@ def plan_trip_api():
         print(f"\n>>> Trip planning request: {data}")
         result = trip_planner.plan_trip(data)
         print(f">>> Trip planning result: {result}")
+
+        # Save trip to database
+        try:
+            save_trip({
+                'mode':         data.get('mode', 'solo'),
+                'from_city':    data.get('from', ''),
+                'to_city':      data.get('to', ''),
+                'travel_date':  data.get('date'),
+                'distance_km':  result.get('distance', 0),
+                'duration':     result.get('duration', ''),
+                'total_people': result.get('totalPeople', 1),
+                'total_cars':   result.get('totalCars', 1),
+                'fuel_cost':    result.get('costs', {}).get('fuel', 0),
+                'toll_cost':    result.get('costs', {}).get('toll', 0),
+                'food_cost':    result.get('costs', {}).get('food', 0),
+                'total_cost':   result.get('costs', {}).get('total', 0),
+            })
+        except Exception as db_err:
+            print(f'[DB] trip save error: {db_err}')
+
         return jsonify(result)
     except Exception as e:
         print(f">>> ERROR in plan_trip_api: {str(e)}")
         import traceback
         traceback.print_exc()
         return jsonify({'error': str(e)}), 500
+
+@app.route('/api/reports/data')
+def reports_data():
+    """Return all real data for the reports page."""
+    try:
+        return jsonify(get_full_report())
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/api/reports/drowsiness')
+def reports_drowsiness():
+    """Return paginated drowsiness alert rows."""
+    from database import get_drowsiness_alerts
+    limit = int(request.args.get('limit', 50))
+    rows  = get_drowsiness_alerts(limit=limit)
+    return jsonify({'alerts': rows})
 
 @app.route('/api/suggest_dates', methods=['POST'])
 def suggest_dates_api():

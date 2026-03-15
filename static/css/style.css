@@ -63,6 +63,17 @@ body.standalone-mode {
     }
 }
 
+@keyframes slideDown {
+    from {
+        transform: translateX(-50%) translateY(-50px);
+        opacity: 0;
+    }
+    to {
+        transform: translateX(-50%) translateY(0);
+        opacity: 1;
+    }
+}
+
 .install-content {
     display: flex;
     align-items: center;
@@ -451,6 +462,31 @@ body.standalone-mode {
         opacity: 0.8;
         transform: translateX(-50%) scale(1.05);
     }
+}
+
+/* Autopilot Alert Styles */
+.autopilot-alert {
+    font-family: 'Inter', sans-serif;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.autopilot-alert::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: white;
+    animation: pulse-dot 1s infinite;
+}
+
+.autopilot-alert-danger {
+    border: 2px solid rgba(255, 255, 255, 0.3);
+}
+
+.autopilot-alert-warning {
+    border: 2px solid rgba(255, 255, 255, 0.2);
 }
 
 /* Autopilot Panel */

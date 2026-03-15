@@ -4,6 +4,7 @@ import time
 import numpy as np
 import cv2
 import queue
+from database import save_drowsiness_alert
 
 class DrowsinessAlertSystem:
     def __init__(self):
@@ -76,30 +77,56 @@ class DrowsinessAlertSystem:
         alert_level = self.calculate_drowsiness_level_from_ear(ear)
         severity_text, severity_level = self.get_alert_severity(alert_level)
         
+        action_taken = 'none'
+        siren_fired  = False
+
         # Trigger alerts based on severity
         if severity_level == 1 and alert_level >= 1:
             if current_time - self.last_voice_alert > self.voice_cooldown:
                 self._trigger_voice_alert("mild")
                 self.last_voice_alert = current_time
+                action_taken = 'voice'
         elif severity_level == 2 and alert_level >= 4:
             if current_time - self.last_voice_alert > self.voice_cooldown:
                 self._trigger_voice_alert("moderate")
                 self.last_voice_alert = current_time
+                action_taken = 'voice'
         elif severity_level == 3 and alert_level >= 7:
             if current_time - self.last_siren_alert > self.siren_cooldown:
                 self._trigger_siren_alert()
                 self.last_siren_alert = current_time
-        
+                action_taken = 'siren'
+                siren_fired  = True
+
+        # Persist every alert event (level > 0) to the database
+        if alert_level > 0:
+            try:
+                save_drowsiness_alert({
+                    'session_id':         fatigue_data.get('session_id'),
+                    'alert_level':        alert_level,
+                    'severity':           severity_text,
+                    'ear_value':          ear,
+                    'mar_value':          fatigue_data.get('mar'),
+                    'alertness_score':    fatigue_data.get('alertness_score'),
+                    'consecutive_frames': self.consecutive_low_ear_frames,
+                    'siren_triggered':    siren_fired,
+                    'location':           fatigue_data.get('location'),
+                    'action_taken':       action_taken,
+                })
+            except Exception as db_err:
+                print(f'[DB] drowsiness save error: {db_err}')
+
         return {
             'level': severity_level,
             'alert_level': alert_level,
             'severity': severity_text,
             'alert_triggered': alert_level > 0,
-            'siren_triggered': severity_level == 3,
+            'siren_triggered': siren_fired,
             'consecutive_frames': self.consecutive_low_ear_frames,
             'ear_threshold': self.EAR_THRESHOLD,
             'current_ear': ear,
-            'siren_level': alert_level
+            'siren_level': alert_level,
+            'action_taken': action_taken,
         }
     
     def _trigger_voice_alert(self, severity):

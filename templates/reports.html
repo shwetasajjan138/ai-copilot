@@ -1,130 +1,410 @@
 {% extends "base.html" %}
-
 {% block title %}Analytics Reports{% endblock %}
 
 {% block content %}
 <div class="reports-container">
-    <h1 class="page-title">Analytics & Reports</h1>
-
-    <div class="reports-grid">
-        <div class="glass-card chart-card">
-            <h3>Driving Score Trend</h3>
-            <canvas id="scoreChart"></canvas>
-        </div>
-
-        <div class="glass-card chart-card">
-            <h3>Risk Distribution</h3>
-            <canvas id="riskChart"></canvas>
-        </div>
-
-        <div class="glass-card chart-card">
-            <h3>Speed Analysis</h3>
-            <canvas id="speedChart"></canvas>
-        </div>
-
-        <div class="glass-card chart-card">
-            <h3>Alertness Monitoring</h3>
-            <canvas id="alertnessChart"></canvas>
-        </div>
+    <div class="reports-header">
+        <h1 class="page-title">📊 Analytics & Reports</h1>
+        <button class="refresh-btn" onclick="loadReports()">🔄 Refresh</button>
     </div>
 
+    <!-- Summary Cards -->
     <div class="summary-cards">
         <div class="glass-card summary-card">
-            <div class="summary-icon">🏆</div>
-            <div class="summary-value">92</div>
-            <div class="summary-label">Driving Score</div>
+            <div class="summary-icon">😴</div>
+            <div class="summary-value" id="totalAlerts">—</div>
+            <div class="summary-label">Drowsiness Alerts</div>
+        </div>
+        <div class="glass-card summary-card">
+            <div class="summary-icon">🍺</div>
+            <div class="summary-value" id="totalIntoxEvents">—</div>
+            <div class="summary-label">Intoxication Events</div>
+        </div>
+        <div class="glass-card summary-card">
+            <div class="summary-icon">🚨</div>
+            <div class="summary-value" id="sirenCount">—</div>
+            <div class="summary-label">Siren Triggers</div>
+        </div>
+        <div class="glass-card summary-card">
+            <div class="summary-icon">⚠️</div>
+            <div class="summary-value" id="totalRiskEvents">—</div>
+            <div class="summary-label">Risk Events</div>
+        </div>
+        <div class="glass-card summary-card">
+            <div class="summary-icon">🗺️</div>
+            <div class="summary-value" id="totalTrips">—</div>
+            <div class="summary-label">Trips Planned</div>
         </div>
         <div class="glass-card summary-card">
             <div class="summary-icon">🚗</div>
-            <div class="summary-value">1,247</div>
-            <div class="summary-label">Total km</div>
+            <div class="summary-value" id="totalKm">—</div>
+            <div class="summary-label">Total km Planned</div>
         </div>
         <div class="glass-card summary-card">
-            <div class="summary-icon">⏱️</div>
-            <div class="summary-value">42h</div>
-            <div class="summary-label">Drive Time</div>
+            <div class="summary-icon">📉</div>
+            <div class="summary-value" id="avgRiskScore">—</div>
+            <div class="summary-label">Avg Risk Score</div>
         </div>
-        <div class="glass-card summary-card">
-            <div class="summary-icon">✓</div>
-            <div class="summary-value">98%</div>
-            <div class="summary-label">Safe Trips</div>
+    </div>
+
+    <!-- Charts Row 1 -->
+    <div class="reports-grid">
+        <div class="glass-card chart-card">
+            <h3>😴 Drowsiness Alerts — Last 7 Days</h3>
+            <canvas id="drowsinessChart"></canvas>
+        </div>
+        <div class="glass-card chart-card">
+            <h3>🔔 Alert Severity Breakdown</h3>
+            <canvas id="severityChart"></canvas>
+        </div>
+        <div class="glass-card chart-card">
+            <h3>⚠️ Risk Score Trend — Last 7 Days</h3>
+            <canvas id="riskTrendChart"></canvas>
+        </div>
+        <div class="glass-card chart-card">
+            <h3>🗺️ Trips by Mode</h3>
+            <canvas id="tripModeChart"></canvas>
+        </div>
+    </div>
+
+    <!-- Intoxication Events Log -->
+    <div class="glass-card log-card">
+        <div class="log-header">
+            <h3>🍺 Intoxication / Head-Sway Events</h3>
+            <span class="log-count" id="intoxCount">0 records</span>
+        </div>
+        <div class="table-wrapper">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Timestamp</th>
+                        <th>Level</th>
+                        <th>Label</th>
+                        <th>Sway Score</th>
+                        <th>Alertness %</th>
+                    </tr>
+                </thead>
+                <tbody id="intoxTableBody">
+                    <tr><td colspan="5" class="empty-row">Loading...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Drowsiness Alert Log -->
+    <div class="glass-card log-card">
+        <div class="log-header">
+            <h3>📋 Recent Drowsiness Alert Log</h3>
+            <span class="log-count" id="logCount">0 records</span>
+        </div>
+        <div class="table-wrapper">
+            <table class="data-table" id="alertTable">
+                <thead>
+                    <tr>
+                        <th>Timestamp</th>
+                        <th>Severity</th>
+                        <th>Level</th>
+                        <th>EAR Value</th>
+                        <th>Alertness %</th>
+                        <th>Action</th>
+                        <th>Siren</th>
+                    </tr>
+                </thead>
+                <tbody id="alertTableBody">
+                    <tr><td colspan="7" class="empty-row">Loading...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Recent Sessions -->
+    <div class="glass-card log-card">
+        <h3>🚗 Recent Driving Sessions</h3>
+        <div class="table-wrapper">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Started</th>
+                        <th>Ended</th>
+                        <th>Location</th>
+                        <th>Avg Speed</th>
+                        <th>Avg Alertness</th>
+                        <th>Avg Risk</th>
+                        <th>Alerts</th>
+                    </tr>
+                </thead>
+                <tbody id="sessionsTableBody">
+                    <tr><td colspan="7" class="empty-row">Loading...</td></tr>
+                </tbody>
+            </table>
         </div>
     </div>
 </div>
 
+<style>
+.reports-container { padding: 2rem; max-width: 1400px; margin: 0 auto; }
+
+.reports-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 2rem;
+}
+.page-title {
+    font-size: 2rem;
+    background: linear-gradient(135deg, #4F46E5, #22D3EE);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+.refresh-btn {
+    padding: .6rem 1.4rem; background: rgba(79,70,229,.2);
+    border: 1px solid #4F46E5; color: white; border-radius: 8px;
+    cursor: pointer; font-size: .95rem; transition: background .2s;
+}
+.refresh-btn:hover { background: rgba(79,70,229,.4); }
+
+.summary-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 1rem; margin-bottom: 2rem;
+}
+.summary-card { padding: 1.25rem; text-align: center; }
+.summary-icon { font-size: 1.8rem; margin-bottom: .4rem; }
+.summary-value { font-size: 1.9rem; font-weight: 700; color: #22D3EE; }
+.summary-label { font-size: .8rem; color: #94A3B8; margin-top: .25rem; }
+
+.reports-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 1.5rem; margin-bottom: 2rem;
+}
+.chart-card { padding: 1.5rem; }
+.chart-card h3 { margin-bottom: 1rem; color: #22D3EE; font-size: 1rem; }
+
+.log-card { padding: 1.5rem; margin-bottom: 1.5rem; }
+.log-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+.log-header h3 { color: #22D3EE; }
+.log-count { font-size: .85rem; color: #64748B; }
+
+.table-wrapper { overflow-x: auto; }
+.data-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.data-table th {
+    padding: .65rem 1rem; text-align: left;
+    background: rgba(79,70,229,.15); color: #94A3B8;
+    border-bottom: 1px solid rgba(79,70,229,.2);
+}
+.data-table td {
+    padding: .6rem 1rem;
+    border-bottom: 1px solid rgba(255,255,255,.05);
+    color: #CBD5E1;
+}
+.data-table tr:hover td { background: rgba(79,70,229,.08); }
+.empty-row { text-align: center; color: #475569; padding: 2rem !important; }
+
+.badge {
+    display: inline-block; padding: .2rem .6rem;
+    border-radius: 6px; font-size: .78rem; font-weight: 600;
+}
+.badge-mild     { background: rgba(245,158,11,.2);  color: #F59E0B; }
+.badge-moderate { background: rgba(239,68,68,.2);   color: #EF4444; }
+.badge-severe   { background: rgba(239,68,68,.4);   color: #ff6b6b; }
+.badge-alert    { background: rgba(16,185,129,.2);  color: #10B981; }
+.badge-siren    { background: rgba(239,68,68,.3);   color: #EF4444; }
+.badge-voice    { background: rgba(34,211,238,.2);  color: #22D3EE; }
+.badge-none     { background: rgba(100,116,139,.2); color: #64748B; }
+</style>
+
 <script>
-// Score Trend Chart
-const scoreCtx = document.getElementById('scoreChart').getContext('2d');
-new Chart(scoreCtx, {
-    type: 'line',
-    data: {
-        labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-        datasets: [{
-            label: 'Driving Score',
-            data: [85, 88, 92, 87, 90, 94, 92],
-            borderColor: '#4F46E5',
-            backgroundColor: 'rgba(79, 70, 229, 0.1)',
-            tension: 0.4
-        }]
-    },
-    options: {
-        responsive: true,
-        plugins: { legend: { display: false } }
-    }
-});
+let drowsinessChart, severityChart, riskTrendChart, tripModeChart;
 
-// Risk Distribution Chart
-const riskCtx = document.getElementById('riskChart').getContext('2d');
-new Chart(riskCtx, {
-    type: 'doughnut',
-    data: {
-        labels: ['Low Risk', 'Medium Risk', 'High Risk'],
-        datasets: [{
-            data: [75, 20, 5],
-            backgroundColor: ['#10B981', '#F59E0B', '#EF4444']
-        }]
-    },
-    options: {
-        responsive: true
+const CHART_DEFAULTS = {
+    responsive: true,
+    plugins: { legend: { labels: { color: '#94A3B8' } } },
+    scales: {
+        x: { ticks: { color: '#64748B' }, grid: { color: 'rgba(255,255,255,.05)' } },
+        y: { ticks: { color: '#64748B' }, grid: { color: 'rgba(255,255,255,.05)' } }
     }
-});
+};
 
-// Speed Analysis Chart
-const speedCtx = document.getElementById('speedChart').getContext('2d');
-new Chart(speedCtx, {
-    type: 'bar',
-    data: {
-        labels: ['0-40', '40-60', '60-80', '80-100', '100+'],
-        datasets: [{
-            label: 'Time (hours)',
-            data: [5, 12, 18, 6, 1],
-            backgroundColor: '#22D3EE'
-        }]
-    },
-    options: {
-        responsive: true,
-        plugins: { legend: { display: false } }
-    }
-});
+function buildChart(id, type, data, extraOptions = {}) {
+    const ctx = document.getElementById(id).getContext('2d');
+    const opts = type === 'doughnut'
+        ? { responsive: true, plugins: { legend: { labels: { color: '#94A3B8' } } } }
+        : { ...CHART_DEFAULTS, ...extraOptions };
+    return new Chart(ctx, { type, data, options: opts });
+}
 
-// Alertness Chart
-const alertnessCtx = document.getElementById('alertnessChart').getContext('2d');
-new Chart(alertnessCtx, {
-    type: 'line',
-    data: {
-        labels: ['6AM', '9AM', '12PM', '3PM', '6PM', '9PM'],
-        datasets: [{
-            label: 'Alertness %',
-            data: [95, 92, 88, 85, 90, 87],
-            borderColor: '#10B981',
-            backgroundColor: 'rgba(16, 185, 129, 0.1)',
-            tension: 0.4
-        }]
-    },
-    options: {
-        responsive: true,
-        plugins: { legend: { display: false } }
+async function loadReports() {
+    try {
+        const res  = await fetch('/api/reports/data');
+        const data = await res.json();
+        if (data.error) { console.error(data.error); return; }
+
+        renderSummary(data);
+        renderDrowsinessChart(data.drowsiness);
+        renderSeverityChart(data.drowsiness);
+        renderRiskTrendChart(data.risk);
+        renderTripModeChart(data.trips);
+        renderAlertTable(data.drowsiness.recent_alerts);
+        renderSessionsTable(data.sessions);
+        renderIntoxTable((data.intoxication || {}).recent || []);
+    } catch (e) {
+        console.error('Failed to load reports:', e);
     }
-});
+}
+
+function renderSummary(data) {
+    document.getElementById('totalAlerts').textContent    = data.drowsiness.total_alerts;
+    document.getElementById('sirenCount').textContent     = data.drowsiness.siren_count;
+    document.getElementById('totalRiskEvents').textContent = data.risk.total_events;
+    document.getElementById('totalTrips').textContent     = data.trips.total_trips;
+    document.getElementById('totalKm').textContent        = data.trips.total_km.toLocaleString();
+    document.getElementById('avgRiskScore').textContent   = data.risk.avg_score;
+    document.getElementById('totalIntoxEvents').textContent = (data.intoxication || {}).total_events || 0;
+}
+
+function renderDrowsinessChart(d) {
+    // Build last-7-days labels and fill counts from daily_counts
+    const days = [], counts = [];
+    for (let i = 6; i >= 0; i--) {
+        const dt = new Date(); dt.setDate(dt.getDate() - i);
+        const label = dt.toISOString().slice(0, 10);
+        days.push(dt.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric' }));
+        const found = d.daily_counts.find(r => r.day === label);
+        counts.push(found ? found.cnt : 0);
+    }
+
+    if (drowsinessChart) drowsinessChart.destroy();
+    drowsinessChart = buildChart('drowsinessChart', 'bar', {
+        labels: days,
+        datasets: [{ label: 'Alerts', data: counts,
+            backgroundColor: 'rgba(239,68,68,.6)', borderColor: '#EF4444',
+            borderWidth: 1, borderRadius: 4 }]
+    });
+}
+
+function renderSeverityChart(d) {
+    const sev = d.by_severity || {};
+    if (severityChart) severityChart.destroy();
+    severityChart = buildChart('severityChart', 'doughnut', {
+        labels: ['Mild', 'Moderate', 'Severe'],
+        datasets: [{ data: [sev.MILD || 0, sev.MODERATE || 0, sev.SEVERE || 0],
+            backgroundColor: ['#F59E0B', '#EF4444', '#7f1d1d'],
+            borderColor: '#0F172A', borderWidth: 2 }]
+    });
+}
+
+function renderRiskTrendChart(d) {
+    const days = [], scores = [];
+    for (let i = 6; i >= 0; i--) {
+        const dt = new Date(); dt.setDate(dt.getDate() - i);
+        const label = dt.toISOString().slice(0, 10);
+        days.push(dt.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric' }));
+        const found = d.daily_avg.find(r => r.day === label);
+        scores.push(found ? Math.round(found.avg_score) : 0);
+    }
+
+    if (riskTrendChart) riskTrendChart.destroy();
+    riskTrendChart = buildChart('riskTrendChart', 'line', {
+        labels: days,
+        datasets: [{ label: 'Avg Risk Score', data: scores,
+            borderColor: '#F59E0B', backgroundColor: 'rgba(245,158,11,.1)',
+            tension: 0.4, fill: true, pointBackgroundColor: '#F59E0B' }]
+    });
+}
+
+function renderTripModeChart(d) {
+    const modes = d.by_mode || {};
+    if (tripModeChart) tripModeChart.destroy();
+    tripModeChart = buildChart('tripModeChart', 'doughnut', {
+        labels: ['Solo', 'Family', 'Group'],
+        datasets: [{ data: [modes.solo || 0, modes.family || 0, modes.group || 0],
+            backgroundColor: ['#4F46E5', '#22D3EE', '#10B981'],
+            borderColor: '#0F172A', borderWidth: 2 }]
+    });
+}
+
+function renderAlertTable(alerts) {
+    const tbody = document.getElementById('alertTableBody');
+    document.getElementById('logCount').textContent = `${alerts.length} records`;
+
+    if (!alerts.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="empty-row">No drowsiness alerts recorded yet.</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = alerts.map(a => {
+        const sev   = (a.severity || 'ALERT').toLowerCase();
+        const act   = (a.action_taken || 'none').toLowerCase();
+        const siren = a.siren_triggered ? '<span class="badge badge-siren">🚨 Yes</span>' : '—';
+        const ts    = a.timestamp ? a.timestamp.replace('T', ' ').slice(0, 19) : '—';
+        const ear   = a.ear_value != null ? a.ear_value.toFixed(3) : '—';
+        const alrt  = a.alertness_score != null ? Math.round(a.alertness_score) + '%' : '—';
+        return `<tr>
+            <td>${ts}</td>
+            <td><span class="badge badge-${sev}">${a.severity || '—'}</span></td>
+            <td>${a.alert_level}</td>
+            <td>${ear}</td>
+            <td>${alrt}</td>
+            <td><span class="badge badge-${act}">${a.action_taken || '—'}</span></td>
+            <td>${siren}</td>
+        </tr>`;
+    }).join('');
+}
+
+function renderIntoxTable(events) {
+    const tbody = document.getElementById('intoxTableBody');
+    const countEl = document.getElementById('intoxCount');
+    if (countEl) countEl.textContent = events.length + ' records';
+
+    if (!events.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="empty-row">No intoxication events recorded yet.</td></tr>';
+        return;
+    }
+
+    const levelColors = { 1: '#F59E0B', 2: '#EF4444', 3: '#ff4444' };
+    const levelLabels = { 1: 'Possible', 2: 'Likely', 3: 'High' };
+
+    tbody.innerHTML = events.map(e => {
+        const ts    = (e.timestamp || '—').slice(0, 19);
+        const col   = levelColors[e.intox_level] || '#94A3B8';
+        const lvlTx = levelLabels[e.intox_level] || e.intox_level;
+        const score = e.sway_score != null ? Number(e.sway_score).toFixed(1) : '—';
+        const alrt  = e.alertness_score != null ? Math.round(e.alertness_score) + '%' : '—';
+        return `<tr>
+            <td>${ts}</td>
+            <td><span style="color:${col};font-weight:700;">Level ${e.intox_level} — ${lvlTx}</span></td>
+            <td>${e.intox_label || '—'}</td>
+            <td>
+                <div style="display:flex;align-items:center;gap:.5rem;">
+                    <div style="flex:1;background:rgba(255,255,255,.08);border-radius:4px;height:6px;">
+                        <div style="width:${Math.min(100,score)}%;height:100%;background:${col};border-radius:4px;"></div>
+                    </div>
+                    ${score}
+                </div>
+            </td>
+            <td>${alrt}</td>
+        </tr>`;
+    }).join('');
+}
+
+function renderSessionsTable(sessions) {
+    const tbody = document.getElementById('sessionsTableBody');
+    if (!sessions.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="empty-row">No sessions recorded yet.</td></tr>';
+        return;
+    }
+    tbody.innerHTML = sessions.map(s => `<tr>
+        <td>${(s.started_at || '—').slice(0, 16)}</td>
+        <td>${s.ended_at ? s.ended_at.slice(0, 16) : '<em>Active</em>'}</td>
+        <td>${s.location || '—'}</td>
+        <td>${s.avg_speed ? Math.round(s.avg_speed) + ' km/h' : '—'}</td>
+        <td>${s.avg_alertness ? Math.round(s.avg_alertness) + '%' : '—'}</td>
+        <td>${s.avg_risk_score ? Math.round(s.avg_risk_score) : '—'}</td>
+        <td>${s.alert_count}</td>
+    </tr>`).join('');
+}
+
+// Load on page ready
+loadReports();
+// Auto-refresh every 30 seconds
+setInterval(loadReports, 30000);
 </script>
 {% endblock %}

@@ -93,6 +93,26 @@
                         <span class="metric-label">Fatigue Level</span>
                         <span class="metric-value" id="fatigueLevel">None</span>
                     </div>
+                    <!-- Intoxication / Sway -->
+                    <div class="metric" style="border-top:1px solid rgba(239,68,68,.3);margin-top:.5rem;padding-top:.75rem;">
+                        <span class="metric-label">🍺 Sway Score</span>
+                        <span class="metric-value" id="swayScore">0</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Intoxication</span>
+                        <span class="metric-value" id="intoxLabel">None</span>
+                    </div>
+                    <div class="metric">
+                        <span class="metric-label">Head Reversals</span>
+                        <span class="metric-value" id="swayReversals">0</span>
+                    </div>
+                    <!-- Sway progress bar -->
+                    <div style="margin-top:.5rem;">
+                        <div style="font-size:.75rem;color:#9CA3AF;margin-bottom:.3rem;">Sway Intensity</div>
+                        <div style="background:rgba(255,255,255,.08);border-radius:6px;height:8px;overflow:hidden;">
+                            <div id="swayBar" style="height:100%;width:0%;background:#10B981;border-radius:6px;transition:width .4s,background .4s;"></div>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -373,6 +393,33 @@
     animation: sirenPulse 0.5s ease-in-out infinite;
 }
 
+/* Intoxication warning banner */
+.intox-banner {
+    position: fixed;
+    top: 80px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 9999;
+    display: none;
+    align-items: center;
+    gap: 1rem;
+    padding: 1rem 2rem;
+    border-radius: 14px;
+    border: 2px solid;
+    font-weight: 700;
+    font-size: 1.05rem;
+    box-shadow: 0 8px 32px rgba(0,0,0,.4);
+    white-space: nowrap;
+    animation: intoxPulse 1s ease-in-out infinite;
+}
+.intox-banner.level-1 { background:rgba(245,158,11,.92); border-color:#F59E0B; color:#fff; }
+.intox-banner.level-2 { background:rgba(239,68,68,.92);  border-color:#EF4444; color:#fff; }
+.intox-banner.level-3 { background:rgba(127,29,29,.95);  border-color:#ff4444; color:#fff; }
+@keyframes intoxPulse {
+    0%,100% { transform: translateX(-50%) scale(1); }
+    50%      { transform: translateX(-50%) scale(1.03); }
+}
+
 @keyframes sirenPulse {
     0%, 100% { 
         transform: translateX(-50%) scale(1);
@@ -511,6 +558,48 @@
             });
     }
 
+    // Update intoxication / sway UI
+    function updateIntoxication(driver) {
+        const score      = driver.sway_score    || 0;
+        const level      = driver.intox_level   || 0;
+        const label      = driver.intox_label   || 'None';
+        const reversals  = driver.sway_reversals || 0;
+
+        // Metric values
+        const swayScoreEl = document.getElementById('swayScore');
+        const intoxLabelEl = document.getElementById('intoxLabel');
+        const reversalsEl  = document.getElementById('swayReversals');
+        const swayBar      = document.getElementById('swayBar');
+
+        if (swayScoreEl) {
+            swayScoreEl.textContent = score.toFixed(1);
+            swayScoreEl.style.color = level === 0 ? '#10B981' : level === 1 ? '#F59E0B' : '#EF4444';
+        }
+        if (intoxLabelEl) {
+            intoxLabelEl.textContent = label;
+            intoxLabelEl.style.color = level === 0 ? '#10B981' : level === 1 ? '#F59E0B' : '#EF4444';
+            intoxLabelEl.style.fontWeight = level >= 2 ? '700' : 'normal';
+        }
+        if (reversalsEl) reversalsEl.textContent = reversals;
+        if (swayBar) {
+            swayBar.style.width = Math.min(100, score) + '%';
+            swayBar.style.background = level === 0 ? '#10B981' : level === 1 ? '#F59E0B' : '#EF4444';
+        }
+
+        // Banner
+        const banner = document.getElementById('intoxBanner');
+        if (!banner) return;
+        if (level === 0) {
+            banner.style.display = 'none';
+        } else {
+            const icons   = ['', '⚠️', '🍺', '🚨'];
+            const msgs    = ['', 'Possible Intoxication — Head Sway Detected', 'Likely Impaired — Persistent Head Sway', 'HIGH INTOXICATION RISK — PULL OVER NOW'];
+            banner.className = 'intox-banner level-' + level;
+            banner.innerHTML = icons[level] + ' ' + msgs[level] + ' &nbsp;|&nbsp; Sway Score: ' + score.toFixed(0);
+            banner.style.display = 'flex';
+        }
+    }
+
     // Update driver status
     function updateDriverStatus(driver) {
         // Alertness
@@ -582,7 +671,10 @@
             fatigueLevelEl.textContent = 'None';
             fatigueLevelEl.style.color = '#10B981';
         }
-        
+
+        // Intoxication
+        updateIntoxication(driver);
+
         // Status indicator
         const statusDiv = document.getElementById('driverStatus');
         const dot = statusDiv.querySelector('.status-dot');
@@ -644,6 +736,11 @@
         }
         if (driver.camera_blocked) {
             addAlert('📷', 'CAMERA BLOCKED! Clear camera obstruction immediately!', 'alert-danger');
+            hasAlerts = true;
+        }
+        if ((driver.intox_level || 0) >= 1) {
+            const intoxClass = driver.intox_level >= 3 ? 'alert-danger' : driver.intox_level === 2 ? 'alert-danger' : 'alert-warning';
+            addAlert('🍺', driver.intox_label + ' — Sway score: ' + (driver.sway_score || 0).toFixed(0), intoxClass);
             hasAlerts = true;
         }
         if (risk.level === 2) {
@@ -808,7 +905,13 @@
     // Event listeners
     document.addEventListener('DOMContentLoaded', function() {
         console.log('Detection page loaded');
-        
+
+        // Create intoxication banner
+        const intoxBanner = document.createElement('div');
+        intoxBanner.id = 'intoxBanner';
+        intoxBanner.className = 'intox-banner';
+        document.body.appendChild(intoxBanner);
+
         // Attach event listeners
         const startBtn = document.getElementById('startMonitorBtn');
         if (startBtn) {

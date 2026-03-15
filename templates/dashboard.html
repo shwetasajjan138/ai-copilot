@@ -141,6 +141,23 @@
                 <!-- Will be populated dynamically -->
             </div>
         </div>
+
+        <!-- Rest Locations Section -->
+        <div class="rest-section" style="margin-top: 1.5rem;">
+            <h4 style="margin-bottom: 1rem; color: #F59E0B; display: flex; align-items: center; gap: 0.5rem;">
+                <span>🛌</span> Nearby Rest Stops & Hotels
+                <span id="restLocationBadge" style="margin-left:auto;font-size:.75rem;background:rgba(245,158,11,.15);color:#F59E0B;padding:.2rem .7rem;border-radius:12px;font-weight:600;">Loading...</span>
+            </h4>
+
+            <!-- Tab switcher -->
+            <div class="rest-tabs">
+                <button class="rest-tab active" id="tabRestStops" onclick="switchRestTab('stops')">⛽ Rest Stops</button>
+                <button class="rest-tab" id="tabHotels" onclick="switchRestTab('hotels')">🏨 Hotels</button>
+            </div>
+
+            <div id="restStopsGrid" class="rest-grid"></div>
+            <div id="hotelsGrid"    class="rest-grid" style="display:none;"></div>
+        </div>
     </div>
 
     <!-- Voice Assistant -->
@@ -156,6 +173,70 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+/* ── Rest Stops & Hotels ──────────────────────────────────────────────────────────── */
+.rest-tabs {
+    display: flex; gap: .5rem; margin-bottom: 1rem;
+}
+.rest-tab {
+    padding: .45rem 1.1rem; border-radius: 8px; border: 1px solid rgba(245,158,11,.4);
+    background: rgba(245,158,11,.08); color: #F59E0B; cursor: pointer;
+    font-size: .88rem; font-weight: 600; transition: all .2s;
+}
+.rest-tab.active, .rest-tab:hover {
+    background: rgba(245,158,11,.25); border-color: #F59E0B;
+}
+.rest-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: .9rem;
+}
+.rest-card {
+    background: rgba(245,158,11,.06);
+    border: 1px solid rgba(245,158,11,.2);
+    border-radius: 12px; padding: 1rem;
+    transition: border-color .2s, transform .2s;
+}
+.rest-card:hover { border-color: #F59E0B; transform: translateY(-2px); }
+.hotel-card {
+    background: rgba(79,70,229,.06);
+    border-color: rgba(79,70,229,.25);
+}
+.hotel-card:hover { border-color: #4F46E5; }
+.rest-card-header {
+    display: flex; align-items: flex-start; gap: .75rem; margin-bottom: .75rem;
+}
+.rest-icon { font-size: 1.6rem; flex-shrink: 0; }
+.rest-name  { font-weight: 700; font-size: .92rem; color: #E2E8F0; line-height: 1.3; }
+.rest-distance { font-size: .78rem; color: #94A3B8; margin-top: .2rem; }
+.rest-rating {
+    margin-left: auto; font-size: .78rem; color: #F59E0B;
+    white-space: nowrap; text-align: right;
+}
+.rest-rating span { color: #CBD5E1; }
+.amenities-row { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .75rem; }
+.amenity-tag {
+    font-size: .72rem; padding: .15rem .55rem;
+    background: rgba(34,211,238,.12); color: #22D3EE;
+    border-radius: 6px; border: 1px solid rgba(34,211,238,.2);
+}
+.hotel-details {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: .75rem; flex-wrap: wrap; gap: .4rem;
+}
+.hotel-price { font-size: .82rem; color: #10B981; font-weight: 600; }
+.hotel-phone {
+    font-size: .78rem; color: #22D3EE; text-decoration: none;
+}
+.hotel-phone:hover { text-decoration: underline; }
+.rest-map-btn {
+    width: 100%; padding: .4rem; border-radius: 7px;
+    background: rgba(245,158,11,.15); border: 1px solid rgba(245,158,11,.3);
+    color: #F59E0B; font-size: .8rem; font-weight: 600; cursor: pointer;
+    transition: background .2s;
+}
+.rest-map-btn:hover { background: rgba(245,158,11,.3); }
+</style>
 <script src="{{ url_for('static', filename='js/autopilot.js') }}"></script>
 <script>
 let map;
@@ -245,17 +326,13 @@ function changeDistrict() {
     if (newDistrict && newDistrict !== currentDistrict) {
         console.log('>>> Changing city from', currentDistrict, 'to', newDistrict);
         currentDistrict = newDistrict;
-        window.currentDistrict = newDistrict; // Update global
-        
-        // Clear any existing update interval
-        if (window.dashboardUpdateInterval) {
-            clearInterval(window.dashboardUpdateInterval);
-        }
-        
-        // Update immediately with new city
+        window.currentDistrict = newDistrict;
+
+        if (window.dashboardUpdateInterval) clearInterval(window.dashboardUpdateInterval);
+
         updateDashboard();
-        
-        // Restart interval with new city
+        updateRestLocations(newDistrict);
+
         window.dashboardUpdateInterval = setInterval(updateDashboard, 2000);
     }
 }
@@ -412,32 +489,119 @@ function updateRoadsInfo(data) {
     const roadsContainer = document.getElementById('roadsInfo');
     const location = data.driving.location || currentDistrict;
     
-    // Road database for Karnataka cities
     const roadDatabase = {
         'Bengaluru': [
-            { name: 'NH 44 (Bangalore-Hyderabad Highway)', type: 'National Highway', status: 'Good', traffic: 'High' },
-            { name: 'NH 48 (Bangalore-Mumbai Highway)', type: 'National Highway', status: 'Excellent', traffic: 'Very High' },
-            { name: 'NH 75 (Bangalore-Mangalore Highway)', type: 'National Highway', status: 'Good', traffic: 'Moderate' },
-            { name: 'Outer Ring Road (ORR)', type: 'Ring Road', status: 'Excellent', traffic: 'High' }
+            { name: 'NH 44 (Bengaluru–Hyderabad Highway)',      type: 'National Highway', status: 'Good',      traffic: 'High'      },
+            { name: 'NH 48 (Bengaluru–Mumbai Highway)',         type: 'National Highway', status: 'Excellent', traffic: 'Very High' },
+            { name: 'NH 75 (Bengaluru–Mangaluru Highway)',      type: 'National Highway', status: 'Good',      traffic: 'Moderate'  },
+            { name: 'Outer Ring Road (ORR)',                    type: 'Ring Road',        status: 'Excellent', traffic: 'High'      },
+            { name: 'NICE Road (Peripheral Ring Road)',         type: 'Expressway',       status: 'Excellent', traffic: 'Low'       },
         ],
         'Hubballi': [
-            { name: 'NH 48 (Mumbai-Bangalore Highway)', type: 'National Highway', status: 'Excellent', traffic: 'Moderate' },
-            { name: 'NH 218 (Hubli-Solapur Road)', type: 'National Highway', status: 'Good', traffic: 'Low' },
-            { name: 'SH 34 (Hubli-Dharwad Road)', type: 'State Highway', status: 'Good', traffic: 'Moderate' },
-            { name: 'Gokul Road', type: 'City Road', status: 'Good', traffic: 'High' }
+            { name: 'NH 48 (Mumbai–Bengaluru Highway)',         type: 'National Highway', status: 'Excellent', traffic: 'Moderate' },
+            { name: 'NH 67 (Hubli–Solapur Road)',               type: 'National Highway', status: 'Good',      traffic: 'Low'      },
+            { name: 'SH 34 (Hubballi–Dharwad Road)',            type: 'State Highway',    status: 'Good',      traffic: 'Moderate' },
+            { name: 'Gokul Road',                               type: 'City Road',        status: 'Good',      traffic: 'High'     },
+        ],
+        'Dharwad': [
+            { name: 'NH 48 (Mumbai–Bengaluru Highway)',         type: 'National Highway', status: 'Excellent', traffic: 'Moderate' },
+            { name: 'SH 34 (Dharwad–Hubballi Road)',            type: 'State Highway',    status: 'Good',      traffic: 'Moderate' },
+            { name: 'SH 20 (Dharwad–Belagavi Road)',            type: 'State Highway',    status: 'Good',      traffic: 'Low'      },
+            { name: 'Nrupatunga Road',                          type: 'City Road',        status: 'Good',      traffic: 'Moderate' },
         ],
         'Mysuru': [
-            { name: 'NH 275 (Bangalore-Mysore Highway)', type: 'National Highway', status: 'Excellent', traffic: 'Moderate' },
-            { name: 'NH 766 (Mysore-Ooty Road)', type: 'National Highway', status: 'Good', traffic: 'Low' },
-            { name: 'Ring Road', type: 'Ring Road', status: 'Good', traffic: 'Moderate' }
+            { name: 'NH 275 (Bengaluru–Mysuru Expressway)',     type: 'Expressway',       status: 'Excellent', traffic: 'Moderate' },
+            { name: 'NH 766 (Mysuru–Kozhikode Highway)',        type: 'National Highway', status: 'Good',      traffic: 'Low'      },
+            { name: 'SH 17 (Mysuru–Madikeri Road)',             type: 'State Highway',    status: 'Good',      traffic: 'Low'      },
+            { name: 'Mysuru Ring Road',                         type: 'Ring Road',        status: 'Good',      traffic: 'Moderate' },
         ],
         'Mangaluru': [
-            { name: 'NH 66 (Coastal Highway)', type: 'National Highway', status: 'Excellent', traffic: 'Moderate' },
-            { name: 'NH 75 (Mangalore-Bangalore Highway)', type: 'National Highway', status: 'Good', traffic: 'Moderate' }
-        ]
+            { name: 'NH 66 (Mumbai–Kanyakumari Coastal Hwy)',   type: 'National Highway', status: 'Excellent', traffic: 'Moderate' },
+            { name: 'NH 75 (Mangaluru–Bengaluru Highway)',      type: 'National Highway', status: 'Good',      traffic: 'Moderate' },
+            { name: 'SH 69 (Mangaluru–Puttur Road)',            type: 'State Highway',    status: 'Good',      traffic: 'Low'      },
+            { name: 'Kankanady–Bejai Road',                     type: 'City Road',        status: 'Good',      traffic: 'High'     },
+        ],
+        'Belagavi': [
+            { name: 'NH 48 (Mumbai–Bengaluru Highway)',         type: 'National Highway', status: 'Excellent', traffic: 'High'     },
+            { name: 'NH 748 (Belagavi–Dharwad Road)',           type: 'National Highway', status: 'Good',      traffic: 'Moderate' },
+            { name: 'SH 20 (Belagavi–Dharwad Road)',            type: 'State Highway',    status: 'Good',      traffic: 'Moderate' },
+            { name: 'Belagavi Bypass Road',                     type: 'Bypass',           status: 'Good',      traffic: 'Low'      },
+        ],
+        'Shivamogga': [
+            { name: 'NH 169 (Shivamogga–Bengaluru Road)',       type: 'National Highway', status: 'Good',      traffic: 'Moderate' },
+            { name: 'NH 206 (Shivamogga–Honnavar Road)',        type: 'National Highway', status: 'Good',      traffic: 'Low'      },
+            { name: 'SH 57 (Shivamogga–Davangere Road)',        type: 'State Highway',    status: 'Good',      traffic: 'Low'      },
+            { name: 'Jog Falls Road (SH 57 spur)',              type: 'State Highway',    status: 'Fair',      traffic: 'Low'      },
+        ],
+        'Kalaburagi': [
+            { name: 'NH 50 (Pune–Hyderabad Highway)',           type: 'National Highway', status: 'Good',      traffic: 'Moderate' },
+            { name: 'NH 150A (Kalaburagi–Bidar Road)',          type: 'National Highway', status: 'Good',      traffic: 'Low'      },
+            { name: 'SH 1 (Kalaburagi–Yadgir Road)',            type: 'State Highway',    status: 'Fair',      traffic: 'Low'      },
+            { name: 'Kalaburagi Bypass',                        type: 'Bypass',           status: 'Good',      traffic: 'Low'      },
+        ],
+        'Ballari': [
+            { name: 'NH 67 (Hubli–Hyderabad Highway)',          type: 'National Highway', status: 'Good',      traffic: 'Moderate' },
+            { name: 'NH 150 (Ballari–Raichur Road)',            type: 'National Highway', status: 'Good',      traffic: 'Low'      },
+            { name: 'SH 11 (Ballari–Hospet Road)',              type: 'State Highway',    status: 'Good',      traffic: 'Moderate' },
+            { name: 'Ballari–Bengaluru Road (NH 67)',           type: 'National Highway', status: 'Good',      traffic: 'Moderate' },
+        ],
+        'Tumakuru': [
+            { name: 'NH 48 (Bengaluru–Mumbai Highway)',         type: 'National Highway', status: 'Excellent', traffic: 'High'     },
+            { name: 'NH 206 (Tumakuru–Shivamogga Road)',        type: 'National Highway', status: 'Good',      traffic: 'Moderate' },
+            { name: 'SH 9 (Tumakuru–Pavagada Road)',            type: 'State Highway',    status: 'Fair',      traffic: 'Low'      },
+            { name: 'Tumakuru Bypass',                          type: 'Bypass',           status: 'Good',      traffic: 'Low'      },
+        ],
+        'Bidar': [
+            { name: 'NH 65 (Pune–Hyderabad Highway)',           type: 'National Highway', status: 'Good',      traffic: 'Moderate' },
+            { name: 'NH 150A (Bidar–Kalaburagi Road)',          type: 'National Highway', status: 'Good',      traffic: 'Low'      },
+            { name: 'SH 2 (Bidar–Basavakalyan Road)',           type: 'State Highway',    status: 'Fair',      traffic: 'Low'      },
+            { name: 'Bidar–Hyderabad Road (NH 65)',             type: 'National Highway', status: 'Good',      traffic: 'Moderate' },
+        ],
+        'Vijayapura': [
+            { name: 'NH 50 (Pune–Hyderabad Highway)',           type: 'National Highway', status: 'Good',      traffic: 'Moderate' },
+            { name: 'NH 218 (Vijayapura–Hubballi Road)',        type: 'National Highway', status: 'Good',      traffic: 'Low'      },
+            { name: 'SH 18 (Vijayapura–Bagalkot Road)',         type: 'State Highway',    status: 'Fair',      traffic: 'Low'      },
+            { name: 'Vijayapura Bypass',                        type: 'Bypass',           status: 'Good',      traffic: 'Low'      },
+        ],
+        'Hyderabad': [
+            { name: 'NH 44 (Hyderabad–Bengaluru Highway)',      type: 'National Highway', status: 'Excellent', traffic: 'High'     },
+            { name: 'NH 65 (Hyderabad–Pune Highway)',           type: 'National Highway', status: 'Excellent', traffic: 'High'     },
+            { name: 'Outer Ring Road (ORR)',                    type: 'Ring Road',        status: 'Excellent', traffic: 'High'     },
+            { name: 'Hyderabad–Warangal Expressway (NH 163)',   type: 'Expressway',       status: 'Excellent', traffic: 'Moderate' },
+            { name: 'PVNR Expressway',                          type: 'Expressway',       status: 'Excellent', traffic: 'High'     },
+        ],
+        'Mumbai': [
+            { name: 'NH 48 (Mumbai–Pune Expressway)',           type: 'Expressway',       status: 'Excellent', traffic: 'Very High' },
+            { name: 'NH 8 (Mumbai–Ahmedabad Highway)',          type: 'National Highway', status: 'Good',      traffic: 'High'      },
+            { name: 'Western Express Highway',                  type: 'Expressway',       status: 'Excellent', traffic: 'Very High' },
+            { name: 'Eastern Express Highway',                  type: 'Expressway',       status: 'Good',      traffic: 'High'      },
+            { name: 'Bandra–Worli Sea Link',                    type: 'Sea Link',         status: 'Excellent', traffic: 'Moderate'  },
+        ],
+        'Delhi': [
+            { name: 'NH 44 (Delhi–Ambala Highway)',             type: 'National Highway', status: 'Good',      traffic: 'Very High' },
+            { name: 'NH 48 (Delhi–Jaipur Highway)',             type: 'National Highway', status: 'Excellent', traffic: 'High'      },
+            { name: 'Delhi–Meerut Expressway (NH 58)',          type: 'Expressway',       status: 'Excellent', traffic: 'High'      },
+            { name: 'Outer Ring Road',                          type: 'Ring Road',        status: 'Good',      traffic: 'Very High' },
+            { name: 'Yamuna Expressway',                        type: 'Expressway',       status: 'Excellent', traffic: 'Moderate'  },
+        ],
+        'Chennai': [
+            { name: 'NH 48 (Chennai–Bengaluru Highway)',        type: 'National Highway', status: 'Excellent', traffic: 'High'     },
+            { name: 'NH 32 (Chennai–Kolkata Highway)',          type: 'National Highway', status: 'Good',      traffic: 'Moderate' },
+            { name: 'Chennai Bypass (NH 48)',                   type: 'Bypass',           status: 'Good',      traffic: 'Moderate' },
+            { name: 'East Coast Road (ECR)',                    type: 'State Highway',    status: 'Excellent', traffic: 'Moderate' },
+            { name: 'Old Mahabalipuram Road (OMR)',             type: 'IT Corridor',      status: 'Good',      traffic: 'High'     },
+        ],
+        'Pune': [
+            { name: 'NH 48 (Mumbai–Pune Expressway)',           type: 'Expressway',       status: 'Excellent', traffic: 'Very High' },
+            { name: 'NH 65 (Pune–Hyderabad Highway)',           type: 'National Highway', status: 'Good',      traffic: 'Moderate'  },
+            { name: 'NH 60 (Pune–Nashik Highway)',              type: 'National Highway', status: 'Good',      traffic: 'Moderate'  },
+            { name: 'Pune Ring Road',                           type: 'Ring Road',        status: 'Good',      traffic: 'Moderate'  },
+            { name: 'Katraj–Dehu Road Bypass',                  type: 'Bypass',           status: 'Good',      traffic: 'Low'       },
+        ],
     };
-    
-    const roads = roadDatabase[location] || roadDatabase['Hubballi'];
+
+    const cityKey = (location || currentDistrict).replace(/,.*$/, '').trim();
+    const roads = roadDatabase[cityKey] || roadDatabase[currentDistrict] || roadDatabase['Hubballi'];
     
     roadsContainer.innerHTML = roads.map(road => {
         const statusColor = road.status === 'Excellent' ? '#10B981' : road.status === 'Good' ? '#22D3EE' : '#F59E0B';
@@ -634,11 +798,119 @@ function speak(text) {
     speechSynthesis.speak(utterance);
 }
 
+// ── Rest Locations ────────────────────────────────────────────────────────────
+
+let _restData = null;
+
+function updateRestLocations(city) {
+    const badge = document.getElementById('restLocationBadge');
+    if (badge) badge.textContent = 'Loading...';
+
+    fetch(`/api/rest_locations?city=${encodeURIComponent(city)}`)
+        .then(r => r.json())
+        .then(data => {
+            _restData = data;
+            const total = (data.rest_stops || []).length + (data.hotels || []).length;
+            if (badge) badge.textContent = total + ' places';
+            renderRestStops(data.rest_stops || []);
+            renderHotels(data.hotels || []);
+        })
+        .catch(e => console.error('Rest locations error:', e));
+}
+
+function switchRestTab(tab) {
+    const stopsGrid  = document.getElementById('restStopsGrid');
+    const hotelsGrid = document.getElementById('hotelsGrid');
+    const tabStops   = document.getElementById('tabRestStops');
+    const tabHotels  = document.getElementById('tabHotels');
+
+    if (tab === 'stops') {
+        stopsGrid.style.display  = 'grid';
+        hotelsGrid.style.display = 'none';
+        tabStops.classList.add('active');
+        tabHotels.classList.remove('active');
+    } else {
+        stopsGrid.style.display  = 'none';
+        hotelsGrid.style.display = 'grid';
+        tabHotels.classList.add('active');
+        tabStops.classList.remove('active');
+    }
+}
+
+function renderRestStops(stops) {
+    const grid = document.getElementById('restStopsGrid');
+    if (!stops.length) {
+        grid.innerHTML = '<p style="color:#64748B;padding:1rem;">No rest stops found.</p>';
+        return;
+    }
+    grid.innerHTML = stops.map(s => {
+        const stars = '⭐'.repeat(Math.round(s.rating));
+        const amenities = (s.amenities || []).map(a =>
+            `<span class="amenity-tag">${a}</span>`).join('');
+        return `
+        <div class="rest-card">
+            <div class="rest-card-header">
+                <span class="rest-icon">⛽</span>
+                <div>
+                    <div class="rest-name">${s.name}</div>
+                    <div class="rest-distance">📍 ${s.distance} away</div>
+                </div>
+                <div class="rest-rating">${stars} <span>${s.rating}</span></div>
+            </div>
+            <div class="amenities-row">${amenities}</div>
+            <button class="rest-map-btn" onclick="showOnMap('${s.name}', ${JSON.stringify(s)})">View on Map</button>
+        </div>`;
+    }).join('');
+}
+
+function renderHotels(hotels) {
+    const grid = document.getElementById('hotelsGrid');
+    if (!hotels.length) {
+        grid.innerHTML = '<p style="color:#64748B;padding:1rem;">No hotels found.</p>';
+        return;
+    }
+    grid.innerHTML = hotels.map(h => {
+        const stars = '⭐'.repeat(h.stars);
+        return `
+        <div class="rest-card hotel-card">
+            <div class="rest-card-header">
+                <span class="rest-icon">🏨</span>
+                <div>
+                    <div class="rest-name">${h.name}</div>
+                    <div class="rest-distance">📍 ${h.distance} away</div>
+                </div>
+                <div class="rest-rating">${stars}</div>
+            </div>
+            <div class="hotel-details">
+                <span class="hotel-price">💰 ${h.price}</span>
+                <a class="hotel-phone" href="tel:${h.phone}">📞 ${h.phone}</a>
+            </div>
+        </div>`;
+    }).join('');
+}
+
+function showOnMap(name, place) {
+    if (!map) return;
+    // Offset slightly from city centre so marker is visible
+    const base = map.getCenter();
+    const lat  = base.lat + (Math.random() - 0.5) * 0.04;
+    const lng  = base.lng + (Math.random() - 0.5) * 0.04;
+    L.marker([lat, lng], {
+        icon: L.divIcon({
+            className: '',
+            html: `<div style="background:#F59E0B;color:#000;padding:4px 8px;border-radius:8px;font-size:11px;font-weight:700;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.4);">${name}</div>`,
+            iconAnchor: [0, 0]
+        })
+    }).addTo(map).bindPopup(`<b>${name}</b><br>${place.distance || ''}`).openPopup();
+    map.setView([lat, lng], 13);
+}
+
 // Initialize
 loadDistricts();
 initMap(15.3647, 75.1240);
 initGPSTracking();
 updateDashboard();
+updateRestLocations('Hubballi');
 
 // Store interval globally so it can be cleared
 window.dashboardUpdateInterval = setInterval(updateDashboard, 2000);

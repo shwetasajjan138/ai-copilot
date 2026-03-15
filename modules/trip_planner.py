@@ -23,12 +23,20 @@ class TripPlanner:
             'Hybrid': 22
         }
         
-        # City coordinates (sample data)
+        # City coordinates - full list matching data_collection.py
         self.cities = {
             'Bengaluru': {'lat': 12.9716, 'lng': 77.5946},
             'Mysuru': {'lat': 12.2958, 'lng': 76.6394},
             'Hubballi': {'lat': 15.3647, 'lng': 75.1240},
+            'Dharwad': {'lat': 15.4589, 'lng': 75.0078},
+            'Belagavi': {'lat': 15.8497, 'lng': 74.4977},
+            'Kalaburagi': {'lat': 17.3297, 'lng': 76.8343},
+            'Ballari': {'lat': 15.1394, 'lng': 76.9214},
+            'Shivamogga': {'lat': 13.9299, 'lng': 75.5681},
             'Mangaluru': {'lat': 12.9141, 'lng': 74.8560},
+            'Tumakuru': {'lat': 13.3392, 'lng': 77.1006},
+            'Bidar': {'lat': 17.9130, 'lng': 77.5200},
+            'Vijayapura': {'lat': 16.8302, 'lng': 75.7100},
             'Hyderabad': {'lat': 17.3850, 'lng': 78.4867},
             'Mumbai': {'lat': 19.0760, 'lng': 72.8777},
             'Delhi': {'lat': 28.7041, 'lng': 77.1025},
@@ -40,14 +48,33 @@ class TripPlanner:
         """Main trip planning function"""
         try:
             mode = trip_data.get('mode', 'solo')
-            from_city = trip_data.get('from', '')
-            to_city = trip_data.get('to', '')
+            from_city = trip_data.get('from', '').strip()
+            to_city = trip_data.get('to', '').strip()
             people = trip_data.get('people', [])
             cars = trip_data.get('cars', [])
             
             # Validate inputs
             if not from_city or not to_city:
                 raise ValueError("From and To locations are required")
+            
+            # Validate location names (only letters and spaces)
+            import re
+            if not re.match(r'^[A-Za-z ]+$', from_city):
+                raise ValueError(f"Invalid 'From' location: '{from_city}'. Only letters and spaces allowed.")
+            
+            if not re.match(r'^[A-Za-z ]+$', to_city):
+                raise ValueError(f"Invalid 'To' location: '{to_city}'. Only letters and spaces allowed.")
+            
+            # Check if locations contain numbers
+            if any(char.isdigit() for char in from_city):
+                raise ValueError(f"Invalid 'From' location: '{from_city}'. Location names cannot contain numbers.")
+            
+            if any(char.isdigit() for char in to_city):
+                raise ValueError(f"Invalid 'To' location: '{to_city}'. Location names cannot contain numbers.")
+            
+            # Check if same location
+            if from_city.lower() == to_city.lower():
+                raise ValueError("From and To locations cannot be the same")
             
             if not people:
                 raise ValueError("At least one person is required")
@@ -217,6 +244,23 @@ class TripPlanner:
         """Suggest 7 best travel dates based on selected date"""
         from datetime import datetime, timedelta
         import random
+        import re
+        
+        # Validate location names
+        from_city = from_city.strip()
+        to_city = to_city.strip()
+        
+        if not re.match(r'^[A-Za-z ]+$', from_city):
+            raise ValueError(f"Invalid 'From' location: '{from_city}'. Only letters and spaces allowed.")
+        
+        if not re.match(r'^[A-Za-z ]+$', to_city):
+            raise ValueError(f"Invalid 'To' location: '{to_city}'. Only letters and spaces allowed.")
+        
+        if any(char.isdigit() for char in from_city):
+            raise ValueError(f"Invalid 'From' location: '{from_city}'. Location names cannot contain numbers.")
+        
+        if any(char.isdigit() for char in to_city):
+            raise ValueError(f"Invalid 'To' location: '{to_city}'. Location names cannot contain numbers.")
         
         # Parse selected date
         base_date = datetime.strptime(selected_date, '%Y-%m-%d')

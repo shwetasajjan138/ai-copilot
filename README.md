@@ -6,6 +6,12 @@ An intelligent driving assistant with a futuristic Tesla-style 3D visualization 
 
 ### 🎨 Tesla-Style UI
 - **3D Autopilot Visualization** with Three.js
+- **🆕 Intelligent Vehicle Behavior** with obstacle detection
+- **🆕 Safe Distance Management** - maintains 15m safe distance
+- **🆕 Risk-Based Speed Control** - adjusts speed based on conditions
+- **🆕 Lane Discipline** - vehicle stays within lane boundaries
+- **🆕 Smart Lane Changing** - smoothly changes lanes to avoid obstacles
+- **🆕 Dynamic Alerts** - real-time warnings for obstacles and fatigue
 - **Glassmorphism Design** with neon effects
 - **Real-time 3D Environment** showing vehicles, pedestrians, and traffic lights
 - **Animated Road Lanes** with forward movement
@@ -184,6 +190,14 @@ Navigate to: `/dashboard`
 ### 🎮 Dashboard (`/dashboard`) - Main Feature
 - **3D Autopilot Visualization**
   - Animated car model with risk-based glow
+  - **🆕 Intelligent obstacle detection** - scans for vehicles, pedestrians, traffic lights
+  - **🆕 Adaptive speed control** - slows down or stops for obstacles
+  - **🆕 Safe distance management** - maintains 15m from vehicles ahead
+  - **🆕 Smart lane changing** - smoothly changes lanes to avoid obstacles
+  - **🆕 Risk-responsive behavior** - adjusts speed based on risk level
+  - **🆕 Alertness monitoring** - reduces speed when driver is fatigued
+  - **🆕 Lane discipline** - stays within lane boundaries
+  - **🆕 Continuous operation** - no simulation restart on obstacle detection
   - Moving road lanes
   - Detected vehicles (cyan markers)
   - Pedestrians (orange markers)
@@ -215,6 +229,11 @@ Navigate to: `/dashboard`
   - 👤 Solo: Individual travel planning
   - 👨👩👧👦 Family: Family vacation planning
   - 👥 Group: Multi-vehicle group travel
+- **🔒 Location Validation**:
+  - Real-time input validation
+  - Prevents numbers and special characters
+  - Supported cities list with warnings
+  - Visual feedback (green/red borders)
 - **People Management**:
   - Add/remove travelers
   - Assign driver/passenger roles
@@ -495,6 +514,14 @@ camera.position.set(0, 8, 15);   # Camera position
 - **GPS_TRAFFIC_INTEGRATION.md**: GPS tracking & traffic API guide
 - **TRIP_PLANNER_GUIDE.md**: 🗺️ Trip planner complete guide
 - **DATE_SUGGESTION_GUIDE.md**: 📅 Date suggestion feature guide
+- **DATE_SUGGESTION_VISUAL_GUIDE.md**: 🎨 Date suggestion UI visual guide
+- **LOCATION_VALIDATION_GUIDE.md**: 🔒 Location validation implementation
+- **AUTOPILOT_SIMULATION_GUIDE.md**: 🚗 Intelligent autopilot system guide
+- **AUTOPILOT_QUICK_REFERENCE.md**: ⚡ Autopilot quick reference
+- **LANE_CHANGE_GUIDE.md**: 🔄 Lane changing system complete guide
+- **LANE_CHANGE_QUICK_REFERENCE.md**: 🔄 Lane changing quick reference
+- **LANE_CHANGE_TROUBLESHOOTING.md**: 🔧 Lane changing troubleshooting
+- **LANE_CHANGE_RELIABILITY_IMPROVEMENTS.md**: ✅ Reliability improvements
 
 ### PWA & Mobile App
 - **PWA_SETUP_GUIDE.md**: 📱 Complete PWA setup and deployment
